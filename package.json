@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "tsx scripts/seed.ts",
-    "test": "tsx --test lib/studio-engine.test.ts"
+    "test": "tsx --test lib/studio-engine.test.ts lib/lesson-plans/lesson-plans.test.ts"
   },
   "dependencies": {
     "firebase-admin": "^14.7.0",

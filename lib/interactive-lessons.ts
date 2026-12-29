@@ -222,6 +222,11 @@ export interface UnitProgressDoc {
   stageId: string;
   level: CefrLevel;
   stations: Partial<Record<LessonStationKey, StationCompletionRecord>>;
+  /** Micro-lesson completions keyed by lesson id (teaching layer). */
+  lessons?: Record<
+    string,
+    { completed: boolean; score: number; completedAt: string }
+  >;
   updatedAt: string;
 }
 

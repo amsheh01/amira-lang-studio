@@ -238,6 +238,66 @@ export async function saveUnitStationProgress(params: {
   return docData;
 }
 
+export async function saveUnitLessonProgress(params: {
+  languageId: string;
+  stageId: string;
+  level: CefrLevel;
+  lessonId: string;
+  score: number;
+}): Promise<UnitProgressDoc> {
+  const id = `${params.languageId}_${params.stageId}`;
+  const nowIso = new Date().toISOString();
+  const score = Math.max(0, Math.min(100, Math.round(params.score)));
+
+  const merge = (existing: UnitProgressDoc | null): UnitProgressDoc => {
+    const prev = existing?.lessons?.[params.lessonId];
+    return {
+      id,
+      languageId: params.languageId,
+      stageId: params.stageId,
+      level: params.level,
+      stations: existing?.stations ?? {},
+      lessons: {
+        ...(existing?.lessons ?? {}),
+        [params.lessonId]: {
+          completed: true,
+          score: Math.max(prev?.score ?? 0, score),
+          completedAt: nowIso,
+        },
+      },
+      updatedAt: nowIso,
+    };
+  };
+
+  if (!isFirebaseConfigured()) {
+    const store = getPreviewStore();
+    const idx = store.unitProgress.findIndex((u) => u.id === id);
+    const updated = merge(idx >= 0 ? store.unitProgress[idx] : null);
+    if (idx >= 0) store.unitProgress[idx] = updated;
+    else store.unitProgress.push(updated);
+    return updated;
+  }
+
+  const db = getFirestoreDb();
+  const ref = db.collection(COLLECTIONS.unitProgress).doc(id);
+  const snap = await ref.get();
+  const existing = snap.exists ? (snap.data() as UnitProgressDoc) : null;
+  const updated = merge(existing);
+  await ref.set(
+    {
+      id,
+      languageId: params.languageId,
+      stageId: params.stageId,
+      level: params.level,
+      ...(existing ? {} : { stations: {} }),
+      lessons: { [params.lessonId]: updated.lessons![params.lessonId] },
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+  return updated;
+}
+
 export async function saveDailySession(
   session: Omit<DailySessionDoc, "id">
 ): Promise<DailySessionDoc> {

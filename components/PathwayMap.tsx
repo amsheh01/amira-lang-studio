@@ -21,6 +21,7 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
+import LessonPlayer from "@/components/LessonPlayer";
 import InteractiveLessonRunner, {
   type SafeStageQuestion,
   type StageGradeResponse,
@@ -31,6 +32,14 @@ import {
   type InteractiveLessonContent,
   type UnitProgressDoc,
 } from "@/lib/interactive-lessons";
+import {
+  areLabsUnlocked,
+  countCompletedLessons,
+  getUnitLessonPlan,
+  isLessonUnlocked,
+  type MicroLesson,
+  type UnitLessonPlan,
+} from "@/lib/lesson-plans";
 import type { PathwayStageStatus, PathwayState } from "@/lib/pathway-stages";
 import type { CefrLevel, StudioSnapshot } from "@/lib/types";
 
@@ -96,6 +105,13 @@ export default function PathwayMap({
   );
   const [error, setError] = useState<string | null>(null);
   const [showReadinessDetails, setShowReadinessDetails] = useState(true);
+  const [activeLesson, setActiveLesson] = useState<{
+    lesson: MicroLesson;
+    plan: UnitLessonPlan;
+  } | null>(null);
+  const [expandedLessonStages, setExpandedLessonStages] = useState<
+    Record<string, boolean>
+  >({});
 
   const currentStage =
     pathway.stages.find((s) => s.id === pathway.activeStageId) ??
@@ -176,6 +192,23 @@ export default function PathwayMap({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  // ==================== MICRO-LEÇON PLAYER (teaching layer) ====================
+  if (activeLesson) {
+    return (
+      <LessonPlayer
+        key={activeLesson.lesson.id}
+        lesson={activeLesson.lesson}
+        unitTitle={activeLesson.plan.unitTitle}
+        totalLessons={activeLesson.plan.lessons.length}
+        onClose={() => setActiveLesson(null)}
+        onCompleted={(snapshot, message) => {
+          if (snapshot) onSnapshotUpdated(snapshot, message);
+          setActiveLesson(null);
+        }}
+      />
+    );
   }
 
   // ==================== 6-STATION INTERACTIVE LESSON STUDIO ====================
@@ -731,8 +764,17 @@ export default function PathwayMap({
                   const isLocked = stage.status === "locked";
                   const prog = unitProgress[stage.id];
                   const doneStations = LESSON_STATIONS.filter((st) =>
-                    Boolean(prog?.stations[st.key]?.completed)
+                    Boolean(prog?.stations?.[st.key]?.completed)
                   ).length;
+                  const lessonPlan = getUnitLessonPlan(stage.id);
+                  const doneLessons = countCompletedLessons(lessonPlan, prog);
+                  const labsOpen =
+                    isCompleted || areLabsUnlocked(stage.id, prog);
+                  const nextLesson = lessonPlan?.lessons.find(
+                    (l) => !prog?.lessons?.[l.id]?.completed
+                  );
+                  const lessonsExpanded =
+                    expandedLessonStages[stage.id] ?? (isCurrent && !labsOpen);
 
                   const offsets = [
                     "md:-translate-x-10",
@@ -826,12 +868,46 @@ export default function PathwayMap({
                                 : stage.subtitle}
                             </p>
 
+                            {/* Micro-leçons Progress Dots */}
+                            {lessonPlan && !isLocked && (
+                              <div className="flex items-center gap-1.5 mt-2">
+                                {lessonPlan.lessons.map((l) => (
+                                  <span
+                                    key={l.id}
+                                    title={`Leçon ${l.order} : ${l.title}`}
+                                    className={`h-2 w-2 rounded-full ${
+                                      prog?.lessons?.[l.id]?.completed
+                                        ? "bg-[#A882DD]"
+                                        : "bg-[#F5EFF2]/15"
+                                    }`}
+                                  />
+                                ))}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedLessonStages((prev) => ({
+                                      ...prev,
+                                      [stage.id]: !lessonsExpanded,
+                                    }))
+                                  }
+                                  className="text-[10px] text-[#A882DD] hover:text-[#E091A6] ml-1 tabular-nums cursor-pointer inline-flex items-center gap-0.5"
+                                >
+                                  {doneLessons}/{lessonPlan.lessons.length} leçons
+                                  {lessonsExpanded ? (
+                                    <ChevronUp className="w-3 h-3" />
+                                  ) : (
+                                    <ChevronDown className="w-3 h-3" />
+                                  )}
+                                </button>
+                              </div>
+                            )}
+
                             {/* 6-Station Mini Progress Dots */}
                             {stage.interactive && !isLocked && (
                               <div className="flex items-center gap-1.5 mt-2">
                                 {LESSON_STATIONS.map((st) => {
                                   const stDone = Boolean(
-                                    prog?.stations[st.key]?.completed
+                                    prog?.stations?.[st.key]?.completed
                                   );
                                   return (
                                     <span
@@ -860,6 +936,22 @@ export default function PathwayMap({
                               <Lock className="w-3 h-3" />
                               Locked
                             </span>
+                          ) : lessonPlan && !labsOpen && nextLesson ? (
+                            <button
+                              id={`open-lesson-${stage.id}`}
+                              type="button"
+                              onClick={() =>
+                                setActiveLesson({ lesson: nextLesson, plan: lessonPlan })
+                              }
+                              className="h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A]"
+                            >
+                              <span>
+                                {doneLessons === 0
+                                  ? "Commencer la leçon 1"
+                                  : `Leçon ${nextLesson.order}`}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
                           ) : (
                             <button
                               id={`open-stage-${stage.id}`}
@@ -890,6 +982,92 @@ export default function PathwayMap({
                           )}
                         </div>
                       </div>
+
+                      {/* Expanded micro-leçons list */}
+                      {lessonPlan && !isLocked && lessonsExpanded && (
+                        <div className="w-full mt-2 rounded-2xl bg-[#181220] border border-[#A882DD]/25 p-3 sm:p-4 space-y-2 animate-atelier-in">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#E091A6]">
+                              Leçons · {lessonPlan.bookPages}
+                            </p>
+                            <p className="text-[10px] text-[#F5EFF2]/45">
+                              {labsOpen
+                                ? "Labos ouverts ✓"
+                                : "Terminez les leçons pour ouvrir les 6 labos"}
+                            </p>
+                          </div>
+                          {lessonPlan.lessons.map((l) => {
+                            const done = Boolean(prog?.lessons?.[l.id]?.completed);
+                            const open = isLessonUnlocked(lessonPlan, l.id, prog);
+                            return (
+                              <div
+                                key={l.id}
+                                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 border ${
+                                  done
+                                    ? "bg-[#1E1726] border-[#A882DD]/35"
+                                    : open
+                                      ? "bg-[#261D33] border-[#E091A6]/50"
+                                      : "bg-[#14101A]/60 border-[#F5EFF2]/8 opacity-60"
+                                }`}
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span
+                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                      done
+                                        ? "bg-[#A882DD]/25 text-[#E091A6]"
+                                        : open
+                                          ? "bg-[#E091A6] text-[#14101A]"
+                                          : "bg-[#14101A] text-[#F5EFF2]/35 border border-[#F5EFF2]/15"
+                                    }`}
+                                  >
+                                    {done ? (
+                                      <CheckCircle2 className="w-4 h-4" />
+                                    ) : open ? (
+                                      l.order
+                                    ) : (
+                                      <Lock className="w-3 h-3" />
+                                    )}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-medium text-[#F5EFF2] truncate">
+                                      {l.title}
+                                    </p>
+                                    <p className="text-[11px] text-[#F5EFF2]/50 truncate">
+                                      {l.subtitle} · ~{l.minutes} min
+                                      {done && prog?.lessons?.[l.id]
+                                        ? ` · ${prog.lessons[l.id].score} %`
+                                        : ""}
+                                    </p>
+                                  </div>
+                                </div>
+                                {open && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveLesson({ lesson: l, plan: lessonPlan })
+                                    }
+                                    className={`h-8 px-3 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer inline-flex items-center gap-1 ${
+                                      done
+                                        ? "bg-[#271F32] border border-[#A882DD]/35 text-[#F5EFF2]"
+                                        : "bg-[#E091A6] text-[#14101A]"
+                                    }`}
+                                  >
+                                    {done ? (
+                                      <>
+                                        <RotateCcw className="w-3 h-3" /> Revoir
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Play className="w-3 h-3" /> Commencer
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

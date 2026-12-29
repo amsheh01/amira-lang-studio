@@ -6,6 +6,7 @@ import {
   saveUnitStationProgress,
 } from "@/lib/db";
 import type { LessonStationKey } from "@/lib/interactive-lessons";
+import { areLabsUnlocked } from "@/lib/lesson-plans";
 import { computePathwayState, PATHWAY_STAGES } from "@/lib/pathway-stages";
 import { buildStudioSnapshot, getTodayIso } from "@/lib/studio-engine";
 import type { Skill } from "@/lib/types";
@@ -84,6 +85,20 @@ export async function POST(request: NextRequest) {
             stageStatus.lockReason ??
             "Complete the previous stage first to unlock this unit.",
           code: "STAGE_LOCKED",
+        },
+        { status: 403, headers: NO_STORE }
+      );
+    }
+
+    const unitDoc = rawBefore.unitProgress.find((u) => u.stageId === stageId);
+    if (
+      stageStatus?.status !== "completed" &&
+      !areLabsUnlocked(stageId, unitDoc)
+    ) {
+      return NextResponse.json(
+        {
+          error: "Terminez d'abord les leçons de l'unité pour ouvrir les labos.",
+          code: "LESSONS_REQUIRED",
         },
         { status: 403, headers: NO_STORE }
       );
