@@ -424,6 +424,125 @@ export function selectStudioDailyMission(params: {
   };
 }
 
+import type {
+  B1ReadinessCheck,
+  B1ReadinessSummary,
+  UnitProgressDoc,
+} from "./interactive-lessons";
+
+export function computeB1ReadinessSummary(params: {
+  pathwayStages: ReturnType<typeof computePathwayState>["stages"];
+  unitProgress: UnitProgressDoc[];
+  mockTests: MockTestDoc[];
+}): B1ReadinessSummary {
+  const b1EditoStages = params.pathwayStages.filter(
+    (s) => s.chapter === "B1" && s.kind === "quiz"
+  );
+  const editoCleared = b1EditoStages.filter(
+    (s) => s.status === "completed"
+  ).length;
+
+  const b1UnitDocs = params.unitProgress.filter((u) => u.level === "B1");
+  const readingPassed = b1UnitDocs.filter(
+    (u) => u.stations.reading?.completed && (u.stations.reading?.score ?? 0) >= 65
+  ).length;
+  const listeningPassed = b1UnitDocs.filter(
+    (u) =>
+      u.stations.listening?.completed && (u.stations.listening?.score ?? 0) >= 65
+  ).length;
+  const writingPassed = b1UnitDocs.filter(
+    (u) =>
+      u.stations.writing?.completed &&
+      ((u.stations.writing?.rawOutOf25 ?? 0) >= 14 ||
+        (u.stations.writing?.score ?? 0) >= 56)
+  ).length;
+  const speakingPassed = b1UnitDocs.filter(
+    (u) =>
+      u.stations.speaking?.completed &&
+      ((u.stations.speaking?.rawOutOf25 ?? 0) >= 14 ||
+        (u.stations.speaking?.score ?? 0) >= 56)
+  ).length;
+
+  const b1Mocks = params.mockTests.filter(
+    (m) => m.level === "B1" || m.level === "B2"
+  );
+  const bestPassedB1Mock = b1Mocks.find(
+    (m) =>
+      m.totalScore >= 50 &&
+      m.scores.listening >= 5 &&
+      m.scores.reading >= 5 &&
+      m.scores.writing >= 5 &&
+      m.scores.speaking >= 5
+  );
+  const bestB1MockScore =
+    b1Mocks.length > 0 ? Math.max(...b1Mocks.map((m) => m.totalScore)) : 0;
+
+  const checks: B1ReadinessCheck[] = [
+    {
+      id: "edito-b1-units",
+      label: "Édito B1 Core Curriculum",
+      detail: "Clear all 12 Édito B1 units (≥ 75%)",
+      current: editoCleared,
+      target: Math.max(12, b1EditoStages.length),
+      completed:
+        b1EditoStages.length > 0 && editoCleared >= b1EditoStages.length,
+    },
+    {
+      id: "b1-reading",
+      label: "Interactive Reading Tests (CE)",
+      detail: "Pass 4 B1 Reading labs (Vrai/Faux + MCQ)",
+      current: Math.min(4, readingPassed),
+      target: 4,
+      completed: readingPassed >= 4,
+    },
+    {
+      id: "b1-listening",
+      label: "Interactive Listening Labs (CO)",
+      detail: "Pass 4 B1 Listening audio comprehensions",
+      current: Math.min(4, listeningPassed),
+      target: 4,
+      completed: listeningPassed >= 4,
+    },
+    {
+      id: "b1-writing",
+      label: "DELF B1 Writing Workshops (PE)",
+      detail: "Score ≥ 14/25 on 4 B1 writing tasks",
+      current: Math.min(4, writingPassed),
+      target: 4,
+      completed: writingPassed >= 4,
+    },
+    {
+      id: "b1-speaking",
+      label: "DELF B1 Speaking Roleplays (PO)",
+      detail: "Complete 4 interactive B1 speaking roleplays",
+      current: Math.min(4, speakingPassed),
+      target: 4,
+      completed: speakingPassed >= 4,
+    },
+    {
+      id: "b1-mock-exam",
+      label: "Official DELF B1 Mock Exam",
+      detail: "Pass full on-site DELF B1 exam (≥ 50/100, ≥ 5/25 each)",
+      current: bestB1MockScore,
+      target: 50,
+      completed: Boolean(bestPassedB1Mock),
+    },
+  ];
+
+  const totalRatio = checks.reduce(
+    (sum, c) => sum + Math.min(1, c.target > 0 ? c.current / c.target : 0),
+    0
+  );
+  const overallPercent = Math.round((totalRatio / checks.length) * 100);
+  const readyForOfficialB1 = checks.every((c) => c.completed);
+
+  return {
+    overallPercent,
+    readyForOfficialB1,
+    checks,
+  };
+}
+
 export function buildStudioSnapshot(params: {
   storageMode: "firestore" | "preview";
   languages: LanguageDoc[];
@@ -431,6 +550,7 @@ export function buildStudioSnapshot(params: {
   dailySessions: DailySessionDoc[];
   mockTests: MockTestDoc[];
   milestones: PathwayMilestoneDoc[];
+  unitProgress?: UnitProgressDoc[];
   todayIso?: string;
 }): {
   snapshot: StudioSnapshot;
@@ -442,6 +562,7 @@ export function buildStudioSnapshot(params: {
 
   const orderedSessions = sortSessionsDesc(params.dailySessions);
   const orderedMocks = sortMockTestsDesc(params.mockTests);
+  const unitProgressList = params.unitProgress ?? [];
 
   const pathway = computePathwayState({
     sessions: orderedSessions,
@@ -476,6 +597,17 @@ export function buildStudioSnapshot(params: {
       ? Math.round(quizValues.reduce((sum, v) => sum + v, 0) / quizValues.length)
       : null;
 
+  const unitProgressByStage: Record<string, UnitProgressDoc> = {};
+  for (const doc of unitProgressList) {
+    unitProgressByStage[doc.stageId] = doc;
+  }
+
+  const b1Readiness = computeB1ReadinessSummary({
+    pathwayStages: pathway.stages,
+    unitProgress: unitProgressList,
+    mockTests: orderedMocks,
+  });
+
   const snapshot: StudioSnapshot = {
     storageMode: params.storageMode,
     date: todayIso,
@@ -496,6 +628,8 @@ export function buildStudioSnapshot(params: {
     skillTrends: computeSkillTrends(orderedMocks),
     milestones,
     pathway,
+    unitProgress: unitProgressByStage,
+    b1Readiness,
     newlyUnlockedMilestones:
       newlyUnlockedTitles.length > 0 ? newlyUnlockedTitles : undefined,
   };

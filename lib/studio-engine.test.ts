@@ -109,26 +109,34 @@ test("Adaptive Workbook interleaves MCQ and Typing questions and strictly respec
 });
 
 test("Pathway enforces strict Duolingo-style sequential stage and chapter locks", () => {
-  // Confirm full 20-stage curriculum including all 12 Édito B1 units & 48 exercises
-  assert.equal(PATHWAY_STAGES.length, 20);
+  // Confirm full 21-stage curriculum (3 A2 + 12 Édito B1 + 1 B1 Exam + 4 Édito B2 + 1 B2 Exam)
+  assert.equal(PATHWAY_STAGES.length, 21);
   assert.equal(EDITO_B1_UNITS.length, 12);
   assert.equal(EDITO_B1_QUESTIONS.length, 48);
+
+  // Every quiz stage across A2, Édito B1, and Édito B2 has a complete 6-station interactive lesson
+  const quizStages = PATHWAY_STAGES.filter((s) => s.kind === "quiz");
+  assert.equal(quizStages.length, 19);
   assert.ok(
-    EDITO_B1_UNITS.every(
-      (u) =>
-        u.lesson.grammarFocus.length >= 2 &&
-        u.lesson.keyVocabulary.length >= 4 &&
-        u.questions.length === 4
+    quizStages.every(
+      (s) =>
+        Boolean(s.interactive) &&
+        s.interactive!.grammarMicroChecks.length >= 2 &&
+        s.interactive!.listeningLab.questions.length === 3 &&
+        s.interactive!.readingTest.trueFalseItems.length === 2 &&
+        s.interactive!.readingTest.mcqItems.length === 2 &&
+        s.interactive!.writingLab.connectorChips.length >= 5 &&
+        s.interactive!.speakingMiniTask.targetExpressions.length >= 4
     )
   );
 
-  // Fresh learner: only Stage 1 (A2) is unlocked; Stage 2, Édito B1, and B2 are strictly locked
+  // Fresh learner: only Stage 1 (A2) is unlocked; Stage 2, Édito B1, and Édito B2 are strictly locked
   const initial = computePathwayState({
     sessions: buildSeedDailySessions(),
     mockTests: buildSeedMockTests(),
   });
   assert.deepEqual(initial.unlockedLevels, ["A2"]);
-  assert.equal(initial.totalStageCount, 20);
+  assert.equal(initial.totalStageCount, 21);
   assert.equal(initial.stages[0].status, "current");
   assert.equal(initial.stages[1].status, "locked");
   assert.equal(
@@ -164,10 +172,59 @@ test("Pathway enforces strict Duolingo-style sequential stage and chapter locks"
   assert.equal(afterA2.currentLevel, "B1");
   const u1 = afterA2.stages.find((s) => s.id === "stage-edito-b1-u1");
   assert.equal(u1?.status, "current");
-  assert.ok(u1?.lesson?.bookTitle.includes("Édito B1"));
+  assert.ok(u1?.interactive?.bookTitle.includes("Édito B1"));
   assert.equal(
     afterA2.stages.find((s) => s.id === "stage-b2-1")?.status,
     "locked"
+  );
+});
+
+test("Interactive Writing Lab evaluator & B1 Official Readiness Gauge score accurately", async () => {
+  const { evaluateWritingSubmission } = await import("./writing-evaluator");
+  const u1 = PATHWAY_STAGES.find((s) => s.id === "stage-edito-b1-u1")!;
+  const result = await evaluateWritingSubmission({
+    text: u1.interactive!.writingLab.sampleModelFr,
+    level: "B1",
+    writingLab: u1.interactive!.writingLab,
+  });
+
+  assert.equal(result.criteria.length, 4);
+  assert.ok(result.scoreOutOf25 >= 18);
+  assert.equal(result.passed, true);
+  assert.equal(result.grammarDetected, true);
+
+  const { snapshot } = buildStudioSnapshot({
+    storageMode: "preview",
+    languages: SEED_LANGUAGES,
+    resources: SEED_RESOURCES,
+    dailySessions: buildSeedDailySessions(),
+    mockTests: buildSeedMockTests(),
+    milestones: buildSeedMilestones(),
+    unitProgress: [
+      {
+        id: "fr_stage-edito-b1-u1",
+        languageId: "fr",
+        stageId: "stage-edito-b1-u1",
+        level: "B1",
+        stations: {
+          grammar: { completed: true, score: 100, completedAt: "2026-12-29T12:00:00Z" },
+          listening: { completed: true, score: 100, completedAt: "2026-12-29T12:05:00Z" },
+          reading: { completed: true, score: 100, completedAt: "2026-12-29T12:10:00Z" },
+          writing: { completed: true, score: 84, rawOutOf25: 21, completedAt: "2026-12-29T12:15:00Z" },
+        },
+        updatedAt: "2026-12-29T12:15:00Z",
+      },
+    ],
+  });
+
+  assert.equal(snapshot.b1Readiness.checks.length, 6);
+  assert.equal(
+    snapshot.b1Readiness.checks.find((c) => c.id === "b1-reading")?.current,
+    1
+  );
+  assert.equal(
+    snapshot.b1Readiness.checks.find((c) => c.id === "b1-writing")?.current,
+    1
   );
 });
 

@@ -7,6 +7,7 @@ export const COLLECTIONS = {
   dailySessions: "daily_sessions",
   mockTests: "mock_tests",
   pathwayProgress: "pathway_progress",
+  unitProgress: "unit_progress",
 } as const;
 
 export const REQUIRED_FIREBASE_ENV_VARS = [

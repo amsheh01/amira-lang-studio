@@ -1,8 +1,23 @@
 import {
+  A2_EXTRA_WORKBOOK_QUESTIONS,
+  A2_INTERACTIVE_UNITS,
+  getA2InteractiveLesson,
+} from "./a2-curriculum";
+import {
   EDITO_B1_QUESTIONS,
   EDITO_B1_UNITS,
   type LessonBrief,
 } from "./edito-b1-curriculum";
+import {
+  EDITO_B1_EXTRA_WORKBOOK_QUESTIONS,
+  getEditoB1ExtraQuestionIds,
+  getEditoB1InteractiveLesson,
+} from "./edito-b1-interactive";
+import {
+  EDITO_B2_INTERACTIVE_UNITS,
+  EDITO_B2_QUESTIONS,
+} from "./edito-b2-curriculum";
+import type { InteractiveLessonContent } from "./interactive-lessons";
 import type {
   CefrLevel,
   DailySessionDoc,
@@ -25,6 +40,7 @@ export interface PathwayStageDefinition {
   questionIds?: string[];
   bookRef: string;
   lesson?: LessonBrief;
+  interactive?: InteractiveLessonContent;
 }
 
 export interface PathwayStageStatus extends PathwayStageDefinition {
@@ -673,7 +689,10 @@ export const STAGE_QUESTION_BANK: PracticeQuestion[] = [
     explanation:
       "« Certes..., néanmoins... » structure une concession équilibrée de niveau B2.",
   },
+  ...A2_EXTRA_WORKBOOK_QUESTIONS,
   ...EDITO_B1_QUESTIONS,
+  ...EDITO_B1_EXTRA_WORKBOOK_QUESTIONS,
+  ...EDITO_B2_QUESTIONS,
 ];
 
 const EDITO_B1_PATHWAY_STAGES: PathwayStageDefinition[] = EDITO_B1_UNITS.map(
@@ -687,52 +706,75 @@ const EDITO_B1_PATHWAY_STAGES: PathwayStageDefinition[] = EDITO_B1_UNITS.map(
     skill: unit.primarySkill,
     kind: "quiz",
     passScore: 75,
-    questionIds: unit.questions.map((q) => q.id),
+    questionIds: [
+      ...unit.questions.map((q) => q.id),
+      ...getEditoB1ExtraQuestionIds(unit.stageId),
+    ],
     bookRef: `Édito B1 · ${unit.lesson.pageRange}`,
     lesson: unit.lesson,
+    interactive: getEditoB1InteractiveLesson(unit.stageId),
   })
 );
 
+const EDITO_B2_PATHWAY_STAGES: PathwayStageDefinition[] =
+  EDITO_B2_INTERACTIVE_UNITS.map((unit, idx) => ({
+    id: unit.stageId,
+    order: 17 + idx,
+    chapter: "B2",
+    chapterTitle: "Chapter 3 · Édito B2 (4e édition)",
+    title: unit.title,
+    subtitle: unit.subtitle,
+    skill: unit.primarySkill,
+    kind: "quiz",
+    passScore: 80,
+    questionIds: unit.questions.map((q) => q.id),
+    bookRef: `Édito B2 (4e éd.) · ${unit.interactive.pageRange}`,
+    interactive: unit.interactive,
+  }));
+
 export const PATHWAY_STAGES: PathwayStageDefinition[] = [
-  // ---- CHAPTER 1: A2 FOUNDATION ----
+  // ---- CHAPTER 1: A2 FOUNDATION BRIDGE ----
   {
     id: "stage-a2-1",
     order: 1,
     chapter: "A2",
     chapterTitle: "Chapter 1 · A2 Foundation Bridge",
-    title: "Past & Future Foundations",
-    subtitle: "Passé composé, imparfait & futur proche",
+    title: A2_INTERACTIVE_UNITS[0].title,
+    subtitle: A2_INTERACTIVE_UNITS[0].subtitle,
     skill: "Grammar",
     kind: "quiz",
     passScore: 75,
-    questionIds: ["a2-g1", "a2-g2", "a2-g3", "a2-g4"],
-    bookRef: "Grammaire Progressive · A2",
+    questionIds: ["a2-g1", "a2-g2", "a2-g3", "a2-g4", "a2-1-wb1", "a2-1-wb2"],
+    bookRef: "Complete French All-in-One · Ch. 15–16",
+    interactive: getA2InteractiveLesson("stage-a2-1"),
   },
   {
     id: "stage-a2-2",
     order: 2,
     chapter: "A2",
     chapterTitle: "Chapter 1 · A2 Foundation Bridge",
-    title: "Everyday News & Audio",
-    subtitle: "1jour1actu articles & clear spoken messages",
+    title: A2_INTERACTIVE_UNITS[1].title,
+    subtitle: A2_INTERACTIVE_UNITS[1].subtitle,
     skill: "Reading",
     kind: "quiz",
     passScore: 75,
-    questionIds: ["a2-r1", "a2-r2", "a2-l1", "a2-l2"],
-    bookRef: "1jour1actu · Bridge Media",
+    questionIds: ["a2-r1", "a2-r2", "a2-l1", "a2-l2", "a2-2-wb1", "a2-2-wb2"],
+    bookRef: "Complete French All-in-One · Ch. 13, 17, 26",
+    interactive: getA2InteractiveLesson("stage-a2-2"),
   },
   {
     id: "stage-a2-3",
     order: 3,
     chapter: "A2",
     chapterTitle: "Chapter 1 · A2 Foundation Bridge",
-    title: "A2 Checkpoint — Unlock Édito B1",
-    subtitle: "Core connectors, vocabulary & friendly writing",
-    skill: "Vocabulary",
+    title: A2_INTERACTIVE_UNITS[2].title,
+    subtitle: A2_INTERACTIVE_UNITS[2].subtitle,
+    skill: "Writing",
     kind: "quiz",
     passScore: 75,
-    questionIds: ["a2-v1", "a2-v2", "a2-w1", "a2-w2"],
-    bookRef: "ABC DELF A2 · Checkpoint",
+    questionIds: ["a2-v1", "a2-v2", "a2-w1", "a2-w2", "a2-3-wb1", "a2-3-wb2"],
+    bookRef: "Modern French Grammar WB · Checkpoint A2 → B1",
+    interactive: getA2InteractiveLesson("stage-a2-3"),
   },
 
   // ---- CHAPTER 2: REAL ÉDITO B1 (UNITÉS 1 → 12) + DELF B1 EXAM ----
@@ -742,7 +784,7 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
     order: 16,
     chapter: "B1",
     chapterTitle: "Chapter 2 · Édito B1 (Unités 1 → 12)",
-    title: "DELF B1 Graduation Exam — Unlock B2",
+    title: "DELF B1 Graduation Exam — Unlock Édito B2",
     subtitle: "Pass a full 4-section DELF B1 exam (≥ 50/100)",
     skill: "Writing",
     kind: "exam",
@@ -751,51 +793,13 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
     bookRef: "On-Site DELF B1 Exam Hall",
   },
 
-  // ---- CHAPTER 3: B2 MASTERY ----
+  // ---- CHAPTER 3: REAL ÉDITO B2 (4e ÉDITION, UNITÉS 1 → 12) + DELF B2 EXAM ----
+  ...EDITO_B2_PATHWAY_STAGES,
   {
-    id: "stage-b2-1",
-    order: 17,
+    id: "stage-b2-5",
+    order: 21,
     chapter: "B2",
-    chapterTitle: "Chapter 3 · DELF B2 Mastery",
-    title: "Édito B2: Editorial Critique",
-    subtitle: "Implicit tone, irony & structured paradox",
-    skill: "Reading",
-    kind: "quiz",
-    passScore: 80,
-    questionIds: ["b2-r1", "b2-r2", "b2-r3", "b2-v1"],
-    bookRef: "Édito B2 · Core Track",
-  },
-  {
-    id: "stage-b2-2",
-    order: 18,
-    chapter: "B2",
-    chapterTitle: "Chapter 3 · DELF B2 Mastery",
-    title: "Formal Register & Complex Syntax",
-    subtitle: "Hypotheses, precision verbs & elevated prose",
-    skill: "Grammar",
-    kind: "quiz",
-    passScore: 80,
-    questionIds: ["b2-g1", "b2-v1", "b2-w1", "b2-w2"],
-    bookRef: "Grammaire & Vocabulaire · Avancé",
-  },
-  {
-    id: "stage-b2-3",
-    order: 19,
-    chapter: "B2",
-    chapterTitle: "Chapter 3 · DELF B2 Mastery",
-    title: "ABC DELF B2: Debate & Concession",
-    subtitle: "Certes... néanmoins & persuasive jury defense",
-    skill: "Speaking",
-    kind: "quiz",
-    passScore: 80,
-    questionIds: ["b2-s1", "b2-w1", "b2-w2", "b2-r3"],
-    bookRef: "ABC DELF B2 · Exam Prep",
-  },
-  {
-    id: "stage-b2-4",
-    order: 20,
-    chapter: "B2",
-    chapterTitle: "Chapter 3 · DELF B2 Mastery",
+    chapterTitle: "Chapter 3 · Édito B2 (4e édition)",
     title: "DELF B2 Certification Boss Exam",
     subtitle: "Pass a full 4-section DELF B2 exam (≥ 60/100)",
     skill: "Speaking",

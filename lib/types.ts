@@ -141,6 +141,10 @@ export interface SkillTrend {
   history: Array<{ date: string; testName: string; level: CefrLevel; score: number }>;
 }
 
+import type {
+  B1ReadinessSummary,
+  UnitProgressDoc,
+} from "./interactive-lessons";
 import type { PathwayState } from "./pathway-stages";
 
 export interface StudioSnapshot {
@@ -161,6 +165,8 @@ export interface StudioSnapshot {
   skillTrends: SkillTrend[];
   milestones: PathwayMilestoneDoc[];
   pathway: PathwayState;
+  unitProgress: Record<string, UnitProgressDoc>;
+  b1Readiness: B1ReadinessSummary;
   newlyUnlockedMilestones?: string[];
 }
 

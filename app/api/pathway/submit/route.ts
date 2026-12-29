@@ -3,6 +3,7 @@ import {
   fetchStudioData,
   persistMilestoneUpdates,
   saveDailySession,
+  saveUnitStationProgress,
 } from "@/lib/db";
 import {
   computePathwayState,
@@ -183,6 +184,15 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    await saveUnitStationProgress({
+      languageId,
+      stageId: stage.id,
+      level: stage.chapter,
+      station: "drills",
+      score: scorePercent,
+      completed: passed,
+    });
+
     const rawAfter = await fetchStudioData(languageId);
     const { snapshot, milestoneUpdates } = buildStudioSnapshot({
       storageMode: rawAfter.storageMode,
@@ -191,6 +201,7 @@ export async function POST(request: NextRequest) {
       dailySessions: rawAfter.dailySessions,
       mockTests: rawAfter.mockTests,
       milestones: rawAfter.milestones,
+      unitProgress: rawAfter.unitProgress,
     });
 
     if (milestoneUpdates.length > 0) {

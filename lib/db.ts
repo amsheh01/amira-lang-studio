@@ -11,6 +11,12 @@ import {
   SEED_RESOURCES,
 } from "./seed-data";
 import type {
+  LessonStationKey,
+  StationCompletionRecord,
+  UnitProgressDoc,
+} from "./interactive-lessons";
+import type {
+  CefrLevel,
   DailySessionDoc,
   LanguageDoc,
   MockTestDoc,
@@ -24,6 +30,7 @@ interface StudioCollectionsState {
   dailySessions: DailySessionDoc[];
   mockTests: MockTestDoc[];
   milestones: PathwayMilestoneDoc[];
+  unitProgress: UnitProgressDoc[];
 }
 
 // Persist local preview store across Next.js dev HMR reloads
@@ -39,7 +46,11 @@ function getPreviewStore(): StudioCollectionsState {
       dailySessions: buildSeedDailySessions(),
       mockTests: buildSeedMockTests(),
       milestones: buildSeedMilestones(),
+      unitProgress: [],
     };
+  }
+  if (!globalForPreview.__amiraStudioPreview.unitProgress) {
+    globalForPreview.__amiraStudioPreview.unitProgress = [];
   }
   return globalForPreview.__amiraStudioPreview;
 }
@@ -64,29 +75,37 @@ export async function fetchStudioData(
       milestones: store.milestones
         .filter((m) => m.languageId === languageId)
         .sort((a, b) => a.order - b.order),
+      unitProgress: store.unitProgress.filter(
+        (u) => u.languageId === languageId
+      ),
     };
   }
 
   const db = getFirestoreDb();
-  const [langSnap, resSnap, sessSnap, mockSnap, mileSnap] = await Promise.all([
-    db.collection(COLLECTIONS.languages).get(),
-    db
-      .collection(COLLECTIONS.resources)
-      .where("languageId", "==", languageId)
-      .get(),
-    db
-      .collection(COLLECTIONS.dailySessions)
-      .where("languageId", "==", languageId)
-      .get(),
-    db
-      .collection(COLLECTIONS.mockTests)
-      .where("languageId", "==", languageId)
-      .get(),
-    db
-      .collection(COLLECTIONS.pathwayProgress)
-      .where("languageId", "==", languageId)
-      .get(),
-  ]);
+  const [langSnap, resSnap, sessSnap, mockSnap, mileSnap, unitProgSnap] =
+    await Promise.all([
+      db.collection(COLLECTIONS.languages).get(),
+      db
+        .collection(COLLECTIONS.resources)
+        .where("languageId", "==", languageId)
+        .get(),
+      db
+        .collection(COLLECTIONS.dailySessions)
+        .where("languageId", "==", languageId)
+        .get(),
+      db
+        .collection(COLLECTIONS.mockTests)
+        .where("languageId", "==", languageId)
+        .get(),
+      db
+        .collection(COLLECTIONS.pathwayProgress)
+        .where("languageId", "==", languageId)
+        .get(),
+      db
+        .collection(COLLECTIONS.unitProgress)
+        .where("languageId", "==", languageId)
+        .get(),
+    ]);
 
   const languages = langSnap.docs.map(
     (doc) => ({ id: doc.id, ...doc.data() }) as LanguageDoc
@@ -103,6 +122,9 @@ export async function fetchStudioData(
   const milestones = mileSnap.docs
     .map((doc) => ({ id: doc.id, ...doc.data() }) as PathwayMilestoneDoc)
     .sort((a, b) => a.order - b.order);
+  const unitProgress = unitProgSnap.docs.map(
+    (doc) => ({ id: doc.id, ...doc.data() }) as UnitProgressDoc
+  );
 
   return {
     storageMode: "firestore",
@@ -111,7 +133,109 @@ export async function fetchStudioData(
     dailySessions,
     mockTests,
     milestones,
+    unitProgress,
   };
+}
+
+export async function saveUnitStationProgress(params: {
+  languageId: string;
+  stageId: string;
+  level: CefrLevel;
+  station: LessonStationKey;
+  score: number;
+  rawOutOf25?: number;
+  completed?: boolean;
+}): Promise<UnitProgressDoc> {
+  const id = `${params.languageId}_${params.stageId}`;
+  const nowIso = new Date().toISOString();
+  const stationRecord: StationCompletionRecord = {
+    completed: params.completed ?? true,
+    score: Math.max(0, Math.min(100, Math.round(params.score))),
+    ...(typeof params.rawOutOf25 === "number"
+      ? { rawOutOf25: Math.max(0, Math.min(25, Math.round(params.rawOutOf25))) }
+      : {}),
+    completedAt: nowIso,
+  };
+
+  if (!isFirebaseConfigured()) {
+    const store = getPreviewStore();
+    const existingIdx = store.unitProgress.findIndex((u) => u.id === id);
+    if (existingIdx >= 0) {
+      const existing = store.unitProgress[existingIdx];
+      const prevStation = existing.stations[params.station];
+      const mergedStation: StationCompletionRecord = {
+        completed: Boolean(prevStation?.completed || stationRecord.completed),
+        score: Math.max(prevStation?.score ?? 0, stationRecord.score),
+        ...(typeof stationRecord.rawOutOf25 === "number" ||
+        typeof prevStation?.rawOutOf25 === "number"
+          ? {
+              rawOutOf25: Math.max(
+                prevStation?.rawOutOf25 ?? 0,
+                stationRecord.rawOutOf25 ?? 0
+              ),
+            }
+          : {}),
+        completedAt: nowIso,
+      };
+      const updated: UnitProgressDoc = {
+        ...existing,
+        stations: {
+          ...existing.stations,
+          [params.station]: mergedStation,
+        },
+        updatedAt: nowIso,
+      };
+      store.unitProgress[existingIdx] = updated;
+      return updated;
+    }
+
+    const created: UnitProgressDoc = {
+      id,
+      languageId: params.languageId,
+      stageId: params.stageId,
+      level: params.level,
+      stations: { [params.station]: stationRecord },
+      updatedAt: nowIso,
+    };
+    store.unitProgress.push(created);
+    return created;
+  }
+
+  const db = getFirestoreDb();
+  const ref = db.collection(COLLECTIONS.unitProgress).doc(id);
+  const snap = await ref.get();
+  const existing = snap.exists ? (snap.data() as UnitProgressDoc) : null;
+  const prevStation = existing?.stations?.[params.station];
+
+  const mergedStation: StationCompletionRecord = {
+    completed: Boolean(prevStation?.completed || stationRecord.completed),
+    score: Math.max(prevStation?.score ?? 0, stationRecord.score),
+    ...(typeof stationRecord.rawOutOf25 === "number" ||
+    typeof prevStation?.rawOutOf25 === "number"
+      ? {
+          rawOutOf25: Math.max(
+            prevStation?.rawOutOf25 ?? 0,
+            stationRecord.rawOutOf25 ?? 0
+          ),
+        }
+      : {}),
+    completedAt: nowIso,
+  };
+
+  const docData: UnitProgressDoc = {
+    id,
+    languageId: params.languageId,
+    stageId: params.stageId,
+    level: params.level,
+    stations: {
+      ...(existing?.stations ?? {}),
+      [params.station]: mergedStation,
+    },
+    updatedAt: nowIso,
+  };
+
+  await ref.set(docData, { merge: true });
+  return docData;
 }
 
 export async function saveDailySession(

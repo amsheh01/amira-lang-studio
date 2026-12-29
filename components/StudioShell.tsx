@@ -118,7 +118,7 @@ export default function StudioShell() {
   };
 
   const completedStages = snapshot?.pathway.completedStageCount ?? 0;
-  const totalStages = snapshot?.pathway.totalStageCount ?? 20;
+  const totalStages = snapshot?.pathway.totalStageCount ?? 21;
   const currentLevel = snapshot?.pathway.currentLevel ?? "A2";
 
   return (
@@ -248,6 +248,8 @@ export default function StudioShell() {
             {activeTab === "pathway" && (
               <PathwayMap
                 pathway={snapshot.pathway}
+                unitProgress={snapshot.unitProgress}
+                b1Readiness={snapshot.b1Readiness}
                 onSnapshotUpdated={(nextSnap, msg) => {
                   setSnapshot(nextSnap);
                   if (msg) setToast(msg);

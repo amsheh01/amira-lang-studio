@@ -6,64 +6,38 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
-  ExternalLink,
   FastForward,
-  FileText,
   GraduationCap,
   Keyboard,
-  Languages,
   ListChecks,
   Lock,
   MapPin,
   Play,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
-  Volume2,
   XCircle,
 } from "lucide-react";
-import type { LessonBrief } from "@/lib/edito-b1-curriculum";
+import InteractiveLessonRunner, {
+  type SafeStageQuestion,
+  type StageGradeResponse,
+} from "@/components/InteractiveLessonRunner";
+import {
+  LESSON_STATIONS,
+  type B1ReadinessSummary,
+  type InteractiveLessonContent,
+  type UnitProgressDoc,
+} from "@/lib/interactive-lessons";
 import type { PathwayStageStatus, PathwayState } from "@/lib/pathway-stages";
-import type {
-  CefrLevel,
-  PracticeQuestionType,
-  Skill,
-  StudioSnapshot,
-} from "@/lib/types";
-
-interface SafeStageQuestion {
-  id: string;
-  type: PracticeQuestionType;
-  skill: Skill;
-  level: CefrLevel;
-  topic: string;
-  sourceBook: string;
-  prompt: string;
-  frenchContext?: string;
-  options?: string[];
-}
-
-interface StageGradeResponse {
-  stageId: string;
-  passed: boolean;
-  scorePercent: number;
-  requiredScore: number;
-  unlockedNextStage: string | null;
-  itemResults: Array<{
-    questionId: string;
-    prompt: string;
-    correct: boolean;
-    accentNote?: string;
-    userAnswer: string;
-    expectedAnswer: string;
-    explanation: string;
-    scorePercent: number;
-  }>;
-  snapshot: StudioSnapshot;
-}
+import type { CefrLevel, StudioSnapshot } from "@/lib/types";
 
 interface PathwayMapProps {
   pathway: PathwayState;
+  unitProgress?: Record<string, UnitProgressDoc>;
+  b1Readiness?: B1ReadinessSummary;
   onSnapshotUpdated: (snapshot: StudioSnapshot, message?: string) => void;
   onLaunchExamStage: (examPaperId: string) => void;
 }
@@ -77,47 +51,32 @@ const CHAPTERS: Array<{
   {
     level: "A2",
     label: "Chapter 1 · A2",
-    title: "A2 Foundation Bridge",
+    title: "A2 Foundation Bridge (All-in-One + Workbooks)",
     description:
-      "Consolidate past/future tenses, 1jour1actu comprehension, and core connectors to unlock Édito B1.",
+      "3 interactive 6-station units built from Complete French All-in-One & Grammaire Progressive to bridge cleanly into Édito B1.",
   },
   {
     level: "B1",
     label: "Chapter 2 · B1",
-    title: "Édito B1 · Unités 1 → 12",
+    title: "Édito B1 · Unités 1 → 12 (Interactive Studio)",
     description:
-      "Study all 12 units from your Édito B1 (Didier) textbook — grammar, vocabulary, phonetics & authentic texts — then pass the DELF B1 Exam to unlock B2.",
+      "All 12 units of your Édito B1 (Didier) textbook paired with your 3 Drive Workbooks — Grammar Lab, Listening, Reading Test, Drills, Writing & Speaking — plus the DELF B1 Graduation Exam.",
   },
   {
     level: "B2",
     label: "Chapter 3 · B2",
-    title: "DELF B2 Mastery",
+    title: "Édito B2 (4e éd.) · Unités 1 → 12 & Avancé",
     description:
-      "Editorial critique, formal register, persuasive debate, and the DELF B2 Certification Exam.",
+      "All 12 units from your Édito B2 4e édition + Grammaire Progressive Avancé B1–B2 + Modern French Grammar WB, culminating in the DELF B2 Certification Exam.",
   },
 ];
 
 const FRENCH_ACCENTS = ["é", "è", "ê", "à", "ç", "ù", "ô", "î", "œ"];
 
-function speakFrenchSample(text: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const cleaned = text.replace(/[«»"]/g, "").trim();
-    const utterance = new SpeechSynthesisUtterance(cleaned);
-    utterance.lang = "fr-FR";
-    utterance.rate = 0.94;
-    const voices = window.speechSynthesis.getVoices();
-    const frVoice = voices.find((v) => v.lang.toLowerCase().startsWith("fr"));
-    if (frVoice) utterance.voice = frVoice;
-    window.speechSynthesis.speak(utterance);
-  } catch {
-    // Gracefully ignore speech synthesis errors on unsupported environments
-  }
-}
-
 export default function PathwayMap({
   pathway,
+  unitProgress = {},
+  b1Readiness,
   onSnapshotUpdated,
   onLaunchExamStage,
 }: PathwayMapProps) {
@@ -126,15 +85,17 @@ export default function PathwayMap({
     isPlacementSkip: boolean;
     requiredScore: number;
     questions: SafeStageQuestion[];
-    lesson?: LessonBrief;
+    interactive?: InteractiveLessonContent;
   } | null>(null);
-  const [stageMode, setStageMode] = useState<"lesson" | "quiz">("quiz");
   const [loadingStageId, setLoadingStageId] = useState<string | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [gradeReport, setGradeReport] = useState<StageGradeResponse | null>(null);
+  const [gradeReport, setGradeReport] = useState<StageGradeResponse | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
+  const [showReadinessDetails, setShowReadinessDetails] = useState(true);
 
   const currentStage =
     pathway.stages.find((s) => s.id === pathway.activeStageId) ??
@@ -165,16 +126,15 @@ export default function PathwayMap({
         setError(data.error || "Unable to open stage.");
         return;
       }
-      const lesson: LessonBrief | undefined =
-        data.stage?.lesson ?? stage.lesson;
+      const interactive: InteractiveLessonContent | undefined =
+        data.stage?.interactive ?? stage.interactive;
       setActiveQuizStage({
         stage,
         isPlacementSkip,
         requiredScore: data.stage?.passScore ?? stage.passScore,
         questions: data.questions ?? [],
-        lesson,
+        interactive,
       });
-      setStageMode(!isPlacementSkip && lesson ? "lesson" : "quiz");
     } catch {
       setError("Network error while opening stage.");
     } finally {
@@ -218,7 +178,27 @@ export default function PathwayMap({
     }
   }
 
-  // ==================== IN-PLACE STAGE QUIZ RUNNER ====================
+  // ==================== 6-STATION INTERACTIVE LESSON STUDIO ====================
+  if (
+    activeQuizStage &&
+    !activeQuizStage.isPlacementSkip &&
+    activeQuizStage.interactive
+  ) {
+    return (
+      <InteractiveLessonRunner
+        key={activeQuizStage.stage.id}
+        stage={activeQuizStage.stage}
+        interactive={activeQuizStage.interactive}
+        questions={activeQuizStage.questions}
+        requiredScore={activeQuizStage.requiredScore}
+        unitProgress={unitProgress[activeQuizStage.stage.id]}
+        onClose={() => setActiveQuizStage(null)}
+        onSnapshotUpdated={onSnapshotUpdated}
+      />
+    );
+  }
+
+  // ==================== PLACEMENT CHECKPOINT QUIZ RUNNER ====================
   if (activeQuizStage) {
     if (gradeReport) {
       return (
@@ -231,12 +211,12 @@ export default function PathwayMap({
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
                 {gradeReport.passed
-                  ? "Stage Cleared & Saved to Firestore"
+                  ? "Placement Cleared & Saved to Firestore"
                   : "Keep Practicing — Almost There"}
               </p>
               <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2] mt-1">
                 {activeQuizStage.isPlacementSkip
-                  ? "A2 → B1 Placement Checkpoint"
+                  ? "A2 → Édito B1 Placement Checkpoint"
                   : `Stage ${activeQuizStage.stage.order}: ${activeQuizStage.stage.title}`}
               </h2>
               {gradeReport.passed && gradeReport.unlockedNextStage && (
@@ -246,14 +226,15 @@ export default function PathwayMap({
               )}
               {!gradeReport.passed && (
                 <p className="text-xs text-[#F5EFF2]/65 mt-1">
-                  You need at least <strong>{gradeReport.requiredScore}%</strong> to unlock the next stage. Review the explanations below and retry!
+                  You need at least <strong>{gradeReport.requiredScore}%</strong>{" "}
+                  to unlock Édito B1. Review the explanations below and retry!
                 </p>
               )}
             </div>
 
             <div className="px-5 py-3 rounded-xl bg-[#14101A] border border-[#E091A6]/35 text-right">
               <p className="text-[10px] uppercase tracking-wider text-[#F5EFF2]/50">
-                Stage Score
+                Score
               </p>
               <p className="font-editorial text-3xl font-semibold text-[#E091A6] tabular-nums">
                 {gradeReport.scorePercent}%
@@ -264,7 +245,6 @@ export default function PathwayMap({
             </div>
           </div>
 
-          {/* Item-by-item Review */}
           <div className="space-y-3">
             {gradeReport.itemResults.map((item, idx) => (
               <div
@@ -321,7 +301,7 @@ export default function PathwayMap({
                 className="h-11 px-5 rounded-xl bg-[#271F32] hover:bg-[#322742] border border-[#E091A6]/35 text-[#F5EFF2] text-sm font-medium inline-flex items-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Retry Stage</span>
+                <span>Retry Checkpoint</span>
               </button>
             )}
             <button
@@ -341,203 +321,6 @@ export default function PathwayMap({
       );
     }
 
-    // ==================== BOOK LESSON BRIEF ("LEÇON DU LIVRE") ====================
-    if (stageMode === "lesson" && activeQuizStage.lesson) {
-      const lesson = activeQuizStage.lesson;
-      return (
-        <section
-          id="pathway-stage-lesson"
-          className="rounded-2xl bg-[#1E1726] border border-[#E091A6]/40 p-6 sm:p-8 space-y-6 animate-atelier-in shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)]"
-        >
-          {/* Lesson Header */}
-          <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#F5EFF2]/10">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6]">
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>
-                  Leçon du Livre · {lesson.bookTitle} · {lesson.pageRange}
-                </span>
-              </div>
-              <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
-                {activeQuizStage.stage.title}
-              </h2>
-              <p className="text-xs sm:text-sm text-[#F5EFF2]/65">
-                {activeQuizStage.stage.subtitle}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {lesson.driveUrl && (
-                <a
-                  href={lesson.driveUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-9 px-3.5 rounded-lg bg-[#A882DD]/18 hover:bg-[#A882DD]/30 border border-[#A882DD]/45 text-xs font-medium text-[#F5EFF2] inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <span>Open Édito B1 PDF</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-[#E091A6]" />
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => setStageMode("quiz")}
-                className="h-9 px-3.5 rounded-lg bg-[#E091A6]/18 hover:bg-[#E091A6]/30 border border-[#E091A6]/45 text-xs font-semibold text-[#E091A6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <span>Skip to Quiz</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveQuizStage(null)}
-                className="h-9 px-3 rounded-lg bg-[#14101A] hover:bg-[#261E31] border border-[#F5EFF2]/10 text-xs text-[#F5EFF2]/70 cursor-pointer"
-              >
-                Back to Map
-              </button>
-            </div>
-          </div>
-
-          {/* 1. Communication Goals */}
-          <div className="rounded-xl bg-[#14101A]/85 border border-[#F5EFF2]/10 p-5 space-y-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A882DD] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#E091A6]" />
-              <span>Objectifs de communication</span>
-            </p>
-            <ul className="space-y-2">
-              {lesson.communicationGoals.map((goal) => (
-                <li
-                  key={goal}
-                  className="text-sm text-[#F5EFF2]/88 flex items-start gap-2.5 leading-relaxed"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#E091A6] mt-2 shrink-0" />
-                  <span>{goal}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* 2. Grammar Focus Cards */}
-          <div className="space-y-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] flex items-center gap-1.5">
-              <Languages className="w-3.5 h-3.5" />
-              <span>Points de Grammaire (Édito B1)</span>
-            </p>
-            <div className="grid grid-cols-1 gap-3">
-              {lesson.grammarFocus.map((point) => (
-                <div
-                  key={point.title}
-                  className="rounded-xl bg-[#14101A]/90 border border-[#F5EFF2]/10 p-5 space-y-2.5"
-                >
-                  <h3 className="font-editorial text-lg font-semibold text-[#F5EFF2]">
-                    {point.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-[#F5EFF2]/75 leading-relaxed">
-                    {point.rule}
-                  </p>
-                  <div className="rounded-lg bg-[#1E1726] border border-[#E091A6]/25 px-4 py-3 flex items-center justify-between gap-3">
-                    <p className="font-editorial italic text-sm sm:text-base text-[#F5EFF2]/95">
-                      {point.exampleFr}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => speakFrenchSample(point.exampleFr)}
-                      title="Écouter l'exemple en français"
-                      aria-label={`Listen to ${point.title} example`}
-                      className="h-8 w-8 rounded-lg bg-[#14101A] hover:bg-[#2A2036] border border-[#E091A6]/35 text-[#E091A6] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                    >
-                      <Volume2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 3. Key Vocabulary Grid */}
-          <div className="space-y-3">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A882DD]">
-              Vocabulaire Clé de l&apos;Unité
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {lesson.keyVocabulary.map((item) => (
-                <div
-                  key={item.fr}
-                  className="rounded-xl bg-[#14101A]/85 border border-[#F5EFF2]/10 px-4 py-3 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#F5EFF2] truncate">
-                      {item.fr}
-                    </p>
-                    <p className="text-xs text-[#F5EFF2]/60 truncate">
-                      {item.en}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => speakFrenchSample(item.fr)}
-                    title="Écouter la prononciation"
-                    aria-label={`Pronounce ${item.fr}`}
-                    className="h-7 w-7 rounded-md bg-[#1E1726] hover:bg-[#2A2036] border border-[#F5EFF2]/10 text-[#E091A6] flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 4. Phonetics & Authentic Book Document */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl bg-[#14101A]/85 border border-[#A882DD]/30 p-4 space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A882DD] flex items-center gap-1.5">
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>Phonétique</span>
-              </p>
-              <p className="text-xs sm:text-sm text-[#F5EFF2]/80 leading-relaxed">
-                {lesson.phoneticsTip}
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-[#14101A]/85 border border-[#E091A6]/30 p-4 space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5" />
-                <span>Document Authentique du Livre</span>
-              </p>
-              <p className="text-sm font-semibold text-[#F5EFF2]">
-                {lesson.authenticSpotlight.title}
-              </p>
-              <p className="text-xs text-[#F5EFF2]/75 leading-relaxed">
-                {lesson.authenticSpotlight.summary}
-              </p>
-            </div>
-          </div>
-
-          {/* Footer Primary CTA -> Unit Quiz */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-[#F5EFF2]/10">
-            <p className="text-xs text-[#F5EFF2]/60">
-              Ready to test this unit? Score{" "}
-              <strong className="text-[#E091A6]">
-                ≥ {activeQuizStage.requiredScore}%
-              </strong>{" "}
-              on the {activeQuizStage.questions.length}-question quiz to unlock
-              the next unit.
-            </p>
-            <button
-              id="start-unit-quiz-btn"
-              type="button"
-              onClick={() => setStageMode("quiz")}
-              className="h-12 px-6 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A] font-semibold text-sm inline-flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <span>
-                Start Unit Quiz ({activeQuizStage.questions.length} Questions ·
-                Pass ≥ {activeQuizStage.requiredScore}%)
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        </section>
-      );
-    }
-
     const q = activeQuizStage.questions[questionIdx];
     const currentAnswer = q ? (answers[q.id] ?? "") : "";
     const isLast = questionIdx === activeQuizStage.questions.length - 1;
@@ -550,37 +333,23 @@ export default function PathwayMap({
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#F5EFF2]/10">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6]">
-              {activeQuizStage.isPlacementSkip
-                ? "A2 → B1 Placement Test (Need ≥ 80%)"
-                : `Stage ${activeQuizStage.stage.order} · ${activeQuizStage.stage.chapter} (Pass ≥ ${activeQuizStage.requiredScore}%)`}
+              A2 → Édito B1 Placement Test (Need ≥ {activeQuizStage.requiredScore}
+              %)
             </p>
             <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#F5EFF2]">
               {activeQuizStage.stage.title}
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
-            {activeQuizStage.lesson && !activeQuizStage.isPlacementSkip && (
-              <button
-                type="button"
-                onClick={() => setStageMode("lesson")}
-                className="h-9 px-3 rounded-lg bg-[#A882DD]/18 hover:bg-[#A882DD]/30 border border-[#A882DD]/40 text-xs text-[#F5EFF2] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-[#E091A6]" />
-                <span>Lesson Brief</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setActiveQuizStage(null)}
-              className="h-9 px-3 rounded-lg bg-[#14101A] hover:bg-[#261E31] border border-[#F5EFF2]/10 text-xs text-[#F5EFF2]/70 cursor-pointer"
-            >
-              Back to Map
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveQuizStage(null)}
+            className="h-9 px-3 rounded-lg bg-[#14101A] hover:bg-[#261E31] border border-[#F5EFF2]/10 text-xs text-[#F5EFF2]/70 cursor-pointer"
+          >
+            Back to Map
+          </button>
         </div>
 
-        {/* Question Progress Bar */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs text-[#F5EFF2]/55">
             <span className="inline-flex items-center gap-1.5 text-[#A882DD] font-medium">
@@ -721,7 +490,7 @@ export default function PathwayMap({
             >
               <Sparkles className="w-4 h-4" />
               <span>
-                {submitting ? "Grading Stage..." : "Submit & Unlock Next"}
+                {submitting ? "Grading Checkpoint..." : "Submit & Unlock Édito B1"}
               </span>
             </button>
           )}
@@ -741,7 +510,7 @@ export default function PathwayMap({
         <div className="space-y-2.5 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6]">
             <Compass className="w-3.5 h-3.5" />
-            <span>Guided French Pathway · A2 → B1 → B2</span>
+            <span>Interactive Book-Driven Pathway · A2 → Édito B1 → Édito B2</span>
           </div>
 
           <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
@@ -753,11 +522,11 @@ export default function PathwayMap({
           </h1>
 
           <p className="text-xs sm:text-sm text-[#F5EFF2]/65 max-w-xl">
-            Complete each stage in order (≥ {currentStage.passScore}
-            {currentStage.kind === "exam" ? "/100" : "%"}) to unlock the next one. Higher levels stay strictly locked until you earn them — zero premature B2 questions.
+            Every unit opens a full 6-station Interactive Studio (Grammar Lab,
+            Listening, Reading Test, Workbook Drills, Writing Lab & Speaking
+            Roleplay) sourced from your Drive textbooks & workbooks.
           </p>
 
-          {/* Overall Pathway Progress Bar */}
           <div className="pt-1 max-w-md space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-[#F5EFF2]/55 tabular-nums">
               <span>
@@ -794,10 +563,89 @@ export default function PathwayMap({
           <span>
             {loadingStageId === currentStage.id
               ? "Opening..."
-              : `Continue Stage ${currentStage.order}`}
+              : `Open Stage ${currentStage.order}`}
           </span>
         </button>
       </section>
+
+      {/* Official DELF B1 Readiness Gauge */}
+      {b1Readiness && (
+        <section
+          id="delf-b1-readiness-gauge"
+          className="rounded-2xl bg-[#1A1322] border border-[#A882DD]/35 p-5 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#A882DD]/18 border border-[#A882DD]/45 flex items-center justify-center text-[#E091A6] shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A882DD]">
+                  Official DELF B1 Readiness Gauge (CEFR Guidelines)
+                </p>
+                <h2 className="font-editorial text-lg sm:text-xl font-semibold text-[#F5EFF2]">
+                  {b1Readiness.readyForOfficialB1
+                    ? "B1 Certified Ready — All 6 Official Criteria Cleared!"
+                    : `${b1Readiness.overallPercent}% Ready to Declare Official B1`}
+                </h2>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowReadinessDetails((v) => !v)}
+              className="h-8 px-3 rounded-lg bg-[#14101A] border border-[#F5EFF2]/12 text-xs text-[#F5EFF2]/75 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{showReadinessDetails ? "Hide Checklist" : "Show Checklist"}</span>
+              {showReadinessDetails ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+
+          <div className="h-2 rounded-full bg-[#14101A] overflow-hidden border border-[#F5EFF2]/8">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${Math.max(3, b1Readiness.overallPercent)}%`,
+                background: "linear-gradient(90deg, #A882DD 0%, #E091A6 100%)",
+              }}
+            />
+          </div>
+
+          {showReadinessDetails && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+              {b1Readiness.checks.map((c) => (
+                <div
+                  key={c.id}
+                  className={`rounded-xl p-3.5 border text-xs space-y-1 ${
+                    c.completed
+                      ? "bg-[#241B30] border-[#E091A6]/45"
+                      : "bg-[#14101A]/80 border-[#F5EFF2]/10"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#F5EFF2] flex items-center gap-1.5">
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          c.completed ? "text-[#E091A6]" : "text-[#F5EFF2]/25"
+                        }`}
+                      />
+                      {c.label}
+                    </span>
+                    <span className="tabular-nums text-[11px] font-semibold text-[#E091A6]">
+                      {c.current}/{c.target}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#F5EFF2]/55">{c.detail}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {error && (
         <p role="alert" className="text-xs text-[#E091A6] px-1">
@@ -811,7 +659,9 @@ export default function PathwayMap({
           const chapterStages = pathway.stages.filter(
             (s) => s.chapter === chapter.level
           );
-          const isChapterUnlocked = pathway.unlockedLevels.includes(chapter.level);
+          const isChapterUnlocked = pathway.unlockedLevels.includes(
+            chapter.level
+          );
           const chapterDone = chapterStages.filter(
             (s) => s.status === "completed"
           ).length;
@@ -860,7 +710,6 @@ export default function PathwayMap({
                   </p>
                 </div>
 
-                {/* Duolingo-style Jump to B1 Placement Test option */}
                 {chapter.level === "B1" && !b1Unlocked && a2CheckpointStage && (
                   <button
                     id="jump-to-b1-placement-btn"
@@ -880,8 +729,11 @@ export default function PathwayMap({
                   const isCompleted = stage.status === "completed";
                   const isCurrent = stage.status === "current";
                   const isLocked = stage.status === "locked";
+                  const prog = unitProgress[stage.id];
+                  const doneStations = LESSON_STATIONS.filter((st) =>
+                    Boolean(prog?.stations[st.key]?.completed)
+                  ).length;
 
-                  // Gentle Duolingo-style S-curve offset on desktop
                   const offsets = [
                     "md:-translate-x-10",
                     "md:translate-x-10",
@@ -896,7 +748,6 @@ export default function PathwayMap({
                       key={stage.id}
                       className={`relative w-full max-w-xl flex flex-col items-center ${offsetClass}`}
                     >
-                      {/* Connector stem from previous stage */}
                       {idx > 0 && (
                         <div
                           className={`w-0.5 h-5 -mt-4 mb-1 ${
@@ -919,7 +770,6 @@ export default function PathwayMap({
                         }`}
                       >
                         <div className="flex items-start gap-3.5 min-w-0">
-                          {/* Medallion Node */}
                           <div
                             className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 border-2 ${
                               isCurrent
@@ -935,7 +785,7 @@ export default function PathwayMap({
                               <Lock className="w-4 h-4" />
                             ) : stage.kind === "exam" ? (
                               <GraduationCap className="w-5 h-5" />
-                            ) : stage.lesson ? (
+                            ) : stage.interactive ? (
                               <BookOpen className="w-5 h-5" />
                             ) : (
                               <Award className="w-5 h-5" />
@@ -947,10 +797,10 @@ export default function PathwayMap({
                               <span className="text-[10px] font-semibold uppercase tracking-wider text-[#F5EFF2]/45">
                                 Stage {stage.order} · {stage.skill}
                               </span>
-                              {stage.lesson && (
+                              {stage.interactive && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#A882DD]/16 border border-[#A882DD]/35 text-[#E091A6]">
                                   <BookOpen className="w-2.5 h-2.5" />
-                                  Leçon + Quiz
+                                  6-Station Interactive
                                 </span>
                               )}
                               {isCurrent && (
@@ -975,6 +825,31 @@ export default function PathwayMap({
                                 ? stage.lockReason
                                 : stage.subtitle}
                             </p>
+
+                            {/* 6-Station Mini Progress Dots */}
+                            {stage.interactive && !isLocked && (
+                              <div className="flex items-center gap-1.5 mt-2">
+                                {LESSON_STATIONS.map((st) => {
+                                  const stDone = Boolean(
+                                    prog?.stations[st.key]?.completed
+                                  );
+                                  return (
+                                    <span
+                                      key={st.key}
+                                      title={`${st.label}: ${stDone ? "Completed" : "Pending"}`}
+                                      className={`h-1.5 w-5 rounded-full ${
+                                        stDone
+                                          ? "bg-[#E091A6]"
+                                          : "bg-[#F5EFF2]/15"
+                                      }`}
+                                    />
+                                  );
+                                })}
+                                <span className="text-[10px] text-[#F5EFF2]/50 ml-1 tabular-nums">
+                                  {doneStations}/6 labs
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -1005,9 +880,9 @@ export default function PathwayMap({
                                       ? "Retake Exam"
                                       : "Take Graduation Exam"
                                     : isCompleted
-                                      ? "Review"
-                                      : stage.lesson
-                                        ? "Open Lesson"
+                                      ? "Review Studio"
+                                      : stage.interactive
+                                        ? "Open Studio"
                                         : "Start Stage"}
                               </span>
                               <ArrowRight className="w-3.5 h-3.5" />

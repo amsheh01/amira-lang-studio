@@ -75,6 +75,7 @@ export async function POST(request: NextRequest) {
       dailySessions: raw.dailySessions,
       mockTests: raw.mockTests,
       milestones: raw.milestones,
+      unitProgress: raw.unitProgress,
       todayIso,
     });
 
