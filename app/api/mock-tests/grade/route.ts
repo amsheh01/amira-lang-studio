@@ -4,11 +4,7 @@ import {
   persistMilestoneUpdates,
   saveMockTest,
 } from "@/lib/db";
-import {
-  DELF_EXAM_PAPERS,
-  gradeFullDelfExam,
-  OFFICIAL_PAST_PAPERS,
-} from "@/lib/delf-exams";
+import { DELF_EXAM_PAPERS, gradeFullDelfExam } from "@/lib/delf-exams";
 import {
   buildStudioSnapshot,
   deriveWeakAreasFromScores,
@@ -21,6 +17,8 @@ export async function GET() {
   const safeExams = DELF_EXAM_PAPERS.map((exam) => ({
     id: exam.id,
     title: exam.title,
+    shortLabel: exam.shortLabel,
+    theme: exam.theme,
     level: exam.level,
     formatLabel: exam.formatLabel,
     estimatedMinutes: exam.estimatedMinutes,
@@ -52,10 +50,7 @@ export async function GET() {
     speaking: exam.speaking,
   }));
 
-  return NextResponse.json(
-    { exams: safeExams, officialPastPapers: OFFICIAL_PAST_PAPERS },
-    { status: 200, headers: NO_STORE }
-  );
+  return NextResponse.json({ exams: safeExams }, { status: 200, headers: NO_STORE });
 }
 
 interface GradeExamPayload {
@@ -99,7 +94,7 @@ export async function POST(request: NextRequest) {
 
     const savedMock = await saveMockTest({
       languageId,
-      testName: `${exam.title} (Auto-Graded)`,
+      testName: exam.title,
       level: exam.level,
       date,
       createdAt: now.toISOString(),
@@ -107,7 +102,7 @@ export async function POST(request: NextRequest) {
       totalScore: report.totalScore,
       passed: report.passed,
       weakAreas,
-      notes: `Auto-graded DELF ${exam.level} simulation · Writing: ${report.writingReview.wordCount} mots · Speaking est. ${report.speakingReview.levelEstimate}.`,
+      notes: `On-site DELF ${exam.level} · Writing: ${report.writingReview.wordCount} mots · Speaking est. ${report.speakingReview.levelEstimate}.`,
     });
 
     const raw = await fetchStudioData(languageId);

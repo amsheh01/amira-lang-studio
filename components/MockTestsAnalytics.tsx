@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from "react";
 import {
-  ArrowUpRight,
   BarChart3,
   CheckCircle2,
-  FileText,
+  Clock,
+  GraduationCap,
   PlayCircle,
-  Plus,
   Sparkles,
 } from "lucide-react";
 import DelfExamRunner, { type SafeDelfExam } from "./DelfExamRunner";
@@ -23,13 +22,6 @@ import type {
   StudioSnapshot,
 } from "@/lib/types";
 
-interface OfficialPastPaper {
-  level: string;
-  title: string;
-  url: string;
-  note: string;
-}
-
 interface MockTestsAnalyticsProps {
   mockTests: MockTestDoc[];
   skillTrends: SkillTrend[];
@@ -38,6 +30,7 @@ interface MockTestsAnalyticsProps {
 
 type AnalyticsTab = "overview" | DelfSkillKey;
 type OverviewChartMode = "total" | "skills";
+type ExamLevelFilter = "ALL" | CefrLevel;
 
 const SKILL_COLORS: Record<DelfSkillKey, string> = {
   listening: "#E091A6",
@@ -53,22 +46,9 @@ export default function MockTestsAnalytics({
 }: MockTestsAnalyticsProps) {
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("overview");
   const [overviewMode, setOverviewMode] = useState<OverviewChartMode>("total");
-  const [showExamRunner, setShowExamRunner] = useState(false);
-  const [showManualForm, setShowManualForm] = useState(false);
-
+  const [examFilter, setExamFilter] = useState<ExamLevelFilter>("ALL");
+  const [activeExamId, setActiveExamId] = useState<string | null>(null);
   const [exams, setExams] = useState<SafeDelfExam[]>([]);
-  const [officialPapers, setOfficialPapers] = useState<OfficialPastPaper[]>([]);
-
-  // Optional manual paper-score entry state
-  const [testName, setTestName] = useState("DELF B1 Sample Paper #4 (New Format)");
-  const [level, setLevel] = useState<CefrLevel>("B1");
-  const [listening, setListening] = useState(17);
-  const [reading, setReading] = useState(20);
-  const [writing, setWriting] = useState(16.5);
-  const [speaking, setSpeaking] = useState(18);
-  const [notes, setNotes] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -76,11 +56,8 @@ export default function MockTestsAnalytics({
       const res = await fetch("/api/mock-tests/grade", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      if (active) {
-        if (Array.isArray(data.exams)) setExams(data.exams);
-        if (Array.isArray(data.officialPastPapers)) {
-          setOfficialPapers(data.officialPastPapers);
-        }
+      if (active && Array.isArray(data.exams)) {
+        setExams(data.exams);
       }
     }
     void loadExams();
@@ -88,10 +65,6 @@ export default function MockTestsAnalytics({
       active = false;
     };
   }, []);
-
-  const formTotal = Number(
-    (listening + reading + writing + speaking).toFixed(1)
-  );
 
   // Chronological ascending order for the Line Graph (oldest -> newest)
   const ascendingTests = [...mockTests].reverse();
@@ -124,39 +97,19 @@ export default function MockTestsAnalytics({
       }))
     : [];
 
-  async function handleLogManualTest(e: React.FormEvent) {
-    e.preventDefault();
-    if (!testName.trim() || submitting) return;
+  const filteredExams =
+    examFilter === "ALL"
+      ? exams
+      : exams.filter((ex) => ex.level === examFilter);
 
-    setSubmitting(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/mock-tests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          languageId: "fr",
-          testName,
-          level,
-          scores: { listening, reading, writing, speaking },
-          notes,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Failed to log DELF mock test.");
-        return;
-      }
-      if (data.snapshot) {
-        onSnapshotUpdated(data.snapshot as StudioSnapshot);
-      }
-      setShowManualForm(false);
-      setNotes("");
-    } catch {
-      setError("Network error while saving mock test.");
-    } finally {
-      setSubmitting(false);
-    }
+  function latestResultForExam(exam: SafeDelfExam): MockTestDoc | null {
+    return (
+      mockTests.find(
+        (m) =>
+          m.testName === exam.title ||
+          m.testName.startsWith(exam.title)
+      ) ?? null
+    );
   }
 
   function renderTrendArrow(trend: SkillTrend["trend"], delta: number | null) {
@@ -178,181 +131,44 @@ export default function MockTestsAnalytics({
   }
 
   return (
-    <div className="space-y-6 animate-atelier-in">
-      {/* Header & Primary Action Buttons */}
+    <div className="space-y-7 animate-atelier-in">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] mb-1">
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>DELF B1 / B2 Auto-Graded Exam &amp; Line Graph</span>
+            <span>On-Site DELF Exam Hall &amp; Line Graph</span>
           </div>
           <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
             Mock Tests Analytics
           </h1>
           <p className="text-xs text-[#F5EFF2]/60 mt-1">
-            Take a full auto-graded DELF exam inside the studio — scores record automatically to Firestore and plot on your Line Graph.
+            Take complete DELF A2 / B1 / B2 exams directly inside the studio — scores grade, save to Firestore, and plot on your Line Graph automatically.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            id="take-full-delf-exam-btn"
-            type="button"
-            onClick={() => {
-              setShowManualForm(false);
-              setShowExamRunner((s) => !s);
-            }}
-            className="h-10 px-4 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A] font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <PlayCircle className="w-4 h-4" />
-            <span>
-              {showExamRunner ? "Hide Exam Runner" : "Take Full DELF Exam"}
-            </span>
-          </button>
-
-          <button
-            id="toggle-log-mock-btn"
-            type="button"
-            onClick={() => {
-              setShowExamRunner(false);
-              setShowManualForm((s) => !s);
-            }}
-            className="h-10 px-3.5 rounded-xl bg-[#1E1726] hover:bg-[#271F32] border border-[#F5EFF2]/12 text-[#F5EFF2]/80 font-medium text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Log Paper Score</span>
-          </button>
-        </div>
+        <button
+          id="take-full-delf-exam-btn"
+          type="button"
+          onClick={() =>
+            setActiveExamId((prev) => (prev ? null : (exams[0]?.id ?? null)))
+          }
+          className="h-10 px-4 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A] font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        >
+          <PlayCircle className="w-4 h-4" />
+          <span>{activeExamId ? "Close Exam Hall" : "Start Next DELF Exam"}</span>
+        </button>
       </div>
 
-      {/* Interactive 4-Section Auto-Graded DELF Exam Runner */}
-      {showExamRunner && exams.length > 0 && (
+      {/* Active On-Site 4-Section DELF Exam Runner */}
+      {activeExamId && exams.length > 0 && (
         <DelfExamRunner
+          key={activeExamId}
           exams={exams}
-          onClose={() => setShowExamRunner(false)}
+          initialExamId={activeExamId}
+          onClose={() => setActiveExamId(null)}
           onExamGraded={(nextSnap) => onSnapshotUpdated(nextSnap)}
         />
-      )}
-
-      {/* Optional Manual Log Form (for offline PDF past papers) */}
-      {showManualForm && (
-        <form
-          onSubmit={(e) => void handleLogManualTest(e)}
-          className="rounded-2xl bg-[#1E1726] border border-[#E091A6]/35 p-6 space-y-5 animate-atelier-in"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F5EFF2]/8">
-            <h2 className="font-editorial text-lg font-semibold text-[#F5EFF2]">
-              Log Offline Past-Paper Score
-            </h2>
-            <span className="text-sm font-semibold text-[#E091A6] tabular-nums">
-              Total: {formTotal} / 100
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px] gap-4">
-            <div>
-              <label
-                htmlFor="mock-test-name"
-                className="block text-[11px] uppercase tracking-[0.1em] text-[#F5EFF2]/55 mb-1.5"
-              >
-                Exam Title
-              </label>
-              <input
-                id="mock-test-name"
-                type="text"
-                required
-                value={testName}
-                onChange={(e) => setTestName(e.target.value)}
-                className="w-full h-10 px-3.5 rounded-lg bg-[#14101A] border border-[#F5EFF2]/12 text-sm text-[#F5EFF2]"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="mock-test-level"
-                className="block text-[11px] uppercase tracking-[0.1em] text-[#F5EFF2]/55 mb-1.5"
-              >
-                CEFR Level
-              </label>
-              <select
-                id="mock-test-level"
-                value={level}
-                onChange={(e) => setLevel(e.target.value as CefrLevel)}
-                className="w-full h-10 px-3 rounded-lg bg-[#14101A] border border-[#F5EFF2]/12 text-sm text-[#F5EFF2]"
-              >
-                <option value="A2">DELF A2</option>
-                <option value="B1">DELF B1</option>
-                <option value="B2">DELF B2</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {(
-              [
-                { id: "score-listening", label: "Listening (/25)", val: listening, set: setListening },
-                { id: "score-reading", label: "Reading (/25)", val: reading, set: setReading },
-                { id: "score-writing", label: "Writing (/25)", val: writing, set: setWriting },
-                { id: "score-speaking", label: "Speaking (/25)", val: speaking, set: setSpeaking },
-              ] as const
-            ).map((field) => (
-              <div key={field.id}>
-                <label
-                  htmlFor={field.id}
-                  className="block text-[11px] text-[#F5EFF2]/60 mb-1.5"
-                >
-                  {field.label}
-                </label>
-                <input
-                  id={field.id}
-                  type="number"
-                  min={0}
-                  max={25}
-                  step={0.5}
-                  value={field.val}
-                  onChange={(e) => field.set(Number(e.target.value))}
-                  className="w-full h-10 px-3 rounded-lg bg-[#14101A] border border-[#F5EFF2]/12 text-sm text-[#F5EFF2] tabular-nums"
-                />
-              </div>
-            ))}
-          </div>
-
-          <div>
-            <label
-              htmlFor="mock-test-notes"
-              className="block text-[11px] uppercase tracking-[0.1em] text-[#F5EFF2]/55 mb-1.5"
-            >
-              Exam Notes (optional)
-            </label>
-            <input
-              id="mock-test-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Pacing notes, tricky listening section, or grammar focus..."
-              className="w-full h-10 px-3.5 rounded-lg bg-[#14101A] border border-[#F5EFF2]/12 text-sm text-[#F5EFF2] placeholder:text-[#F5EFF2]/35"
-            />
-          </div>
-
-          {error && <p className="text-xs text-[#E091A6]">{error}</p>}
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowManualForm(false)}
-              className="h-10 px-4 rounded-xl bg-[#14101A] text-xs text-[#F5EFF2]/70 hover:text-[#F5EFF2] cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              id="submit-mock-test-btn"
-              type="submit"
-              disabled={submitting}
-              className="h-10 px-5 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] disabled:opacity-50 text-[#14101A] font-semibold text-xs cursor-pointer"
-            >
-              {submitting ? "Saving..." : "Save to Firestore"}
-            </button>
-          </div>
-        </form>
       )}
 
       {/* Per-Skill Interactive Tabs with ↗ / ↘ Trend Indicators */}
@@ -439,7 +255,7 @@ export default function MockTestsAnalytics({
         overviewMode === "total" ? (
           <ScoreLineChart
             title="DELF Total Score Trajectory"
-            subtitle="Hover or click any point to inspect exam score & delta"
+            subtitle="Auto-updated after every on-site exam · hover or click any point for details"
             maxValue={100}
             passThreshold={50}
             passLabel="DELF Pass (50/100)"
@@ -449,7 +265,7 @@ export default function MockTestsAnalytics({
         ) : (
           <ScoreLineChart
             title="Four-Skill Comparison (/25)"
-            subtitle="Listening, Reading, Writing & Speaking side-by-side"
+            subtitle="Listening, Reading, Writing & Speaking plotted together"
             maxValue={25}
             passThreshold={12.5}
             passLabel="Target Baseline (12.5/25)"
@@ -499,11 +315,110 @@ export default function MockTestsAnalytics({
         })}
       </div>
 
-      {/* Logged DELF Exam History */}
+      {/* ON-SITE DELF EXAM LIBRARY (ZERO EXTERNAL REDIRECTS) */}
+      <section aria-labelledby="exam-hall-heading" className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-[#E091A6]" />
+              <h2
+                id="exam-hall-heading"
+                className="font-editorial text-xl font-semibold text-[#F5EFF2]"
+              >
+                On-Site DELF Exam Library
+              </h2>
+            </div>
+            <p className="text-xs text-[#F5EFF2]/55 mt-0.5">
+              Choose any full 4-section exam below to sit right here — audio, grading, Firestore sync, and Line Graph all built in.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {(["ALL", "B1", "B2", "A2"] as const).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => setExamFilter(lvl)}
+                className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                  examFilter === lvl
+                    ? "bg-[#E091A6] text-[#14101A] font-semibold"
+                    : "bg-[#1E1726] text-[#F5EFF2]/70 border border-[#F5EFF2]/10 hover:border-[#E091A6]/40"
+                }`}
+              >
+                {lvl === "ALL" ? `All (${exams.length})` : `DELF ${lvl}`}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredExams.map((exam) => {
+            const pastAttempt = latestResultForExam(exam);
+            const isOpen = activeExamId === exam.id;
+            return (
+              <div
+                key={exam.id}
+                className={`rounded-2xl p-5 border transition-colors flex flex-col justify-between gap-4 ${
+                  isOpen
+                    ? "bg-[#261D32] border-[#E091A6]/55"
+                    : "bg-[#1E1726] border-[#F5EFF2]/10 hover:border-[#E091A6]/35"
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-[#A882DD]/18 text-[#A882DD] border border-[#A882DD]/25">
+                      DELF {exam.level}
+                    </span>
+
+                    {pastAttempt ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E091A6]">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Taken · {pastAttempt.totalScore}/100
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#F5EFF2]/45">
+                        <Clock className="w-3 h-3" />
+                        {exam.estimatedMinutes} min
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="font-editorial text-lg font-semibold text-[#F5EFF2]">
+                    {exam.title}
+                  </h3>
+                  <p className="text-xs text-[#F5EFF2]/60 leading-relaxed">
+                    {exam.theme}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#F5EFF2]/8">
+                  <span className="text-[11px] text-[#F5EFF2]/45">
+                    Listening · Reading · Writing · Speaking
+                  </span>
+                  <button
+                    id={`start-exam-${exam.id}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveExamId(exam.id);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="h-9 px-4 rounded-xl bg-[#E091A6]/18 hover:bg-[#E091A6] text-[#E091A6] hover:text-[#14101A] border border-[#E091A6]/35 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <PlayCircle className="w-3.5 h-3.5" />
+                    <span>{pastAttempt ? "Retake Exam" : "Start Exam"}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Recorded DELF Exam History */}
       <section className="rounded-2xl bg-[#1E1726] border border-[#F5EFF2]/10 overflow-hidden">
         <div className="px-6 py-4 border-b border-[#F5EFF2]/8 flex items-center justify-between">
           <h3 className="font-editorial text-lg font-semibold text-[#F5EFF2]">
-            Recorded DELF Exams
+            Recorded DELF Scores
           </h3>
           <span className="text-xs text-[#F5EFF2]/45 tabular-nums">
             {mockTests.length} total
@@ -582,49 +497,10 @@ export default function MockTestsAnalytics({
         </div>
       </section>
 
-      {/* Official CIEP Past Papers Library (delfdalf.fr) */}
-      {officialPapers.length > 0 && (
-        <section className="rounded-2xl bg-[#1E1726]/85 border border-[#F5EFF2]/10 p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#A882DD]" />
-            <h3 className="font-editorial text-base font-semibold text-[#F5EFF2]">
-              Official CIEP Past Papers Library (delfdalf.fr)
-            </h3>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {officialPapers.map((paper) => (
-              <a
-                key={paper.url}
-                href={paper.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-xl bg-[#14101A]/80 hover:bg-[#241B2F] border border-[#F5EFF2]/8 hover:border-[#E091A6]/40 p-3.5 transition-colors flex flex-col justify-between gap-2"
-              >
-                <div>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#E091A6]">
-                    {paper.level}
-                  </span>
-                  <p className="text-xs font-medium text-[#F5EFF2] mt-1">
-                    {paper.title}
-                  </p>
-                  <p className="text-[11px] text-[#F5EFF2]/50 mt-1 leading-relaxed">
-                    {paper.note}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A882DD]">
-                  <span>Open PDFs &amp; Audio</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </span>
-              </a>
-            ))}
-          </div>
-        </section>
-      )}
-
       <div className="flex items-center gap-2 text-[11px] text-[#F5EFF2]/45">
         <Sparkles className="w-3.5 h-3.5 text-[#A882DD]" />
         <span>
-          Auto-graded DELF exams automatically save to Firestore, update your Line Graph, adjust weak areas in Focus Studio, and unlock CEFR milestones.
+          100% on-site: every completed exam is auto-graded, saved to Firestore, plotted on your Line Graph, and synced to your CEFR Pathway.
         </span>
       </div>
     </div>

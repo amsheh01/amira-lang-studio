@@ -7,9 +7,11 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Clock,
   Headphones,
   Mic,
   MicOff,
+  Pause,
   PenLine,
   Play,
   Sparkles,
@@ -29,6 +31,8 @@ interface SafeMcq {
 export interface SafeDelfExam {
   id: string;
   title: string;
+  shortLabel: string;
+  theme: string;
   level: CefrLevel;
   formatLabel: string;
   estimatedMinutes: number;
@@ -78,6 +82,7 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionInstanceLike;
 
 interface DelfExamRunnerProps {
   exams: SafeDelfExam[];
+  initialExamId?: string;
   onClose: () => void;
   onExamGraded: (snapshot: StudioSnapshot) => void;
 }
@@ -91,13 +96,29 @@ const SECTIONS = [
 
 const FRENCH_ACCENTS = ["é", "è", "ê", "à", "ç", "ù", "ô", "î", "œ"];
 
+function formatCountdown(totalSec: number): string {
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 export default function DelfExamRunner({
   exams,
+  initialExamId,
   onClose,
   onExamGraded,
 }: DelfExamRunnerProps) {
-  const [selectedExamId, setSelectedExamId] = useState(exams[0]?.id ?? "");
+  const startExam =
+    exams.find((e) => e.id === initialExamId) ?? exams[0];
+
+  const [selectedExamId, setSelectedExamId] = useState(startExam?.id ?? "");
   const [step, setStep] = useState<number>(0);
+
+  // Exam countdown timer
+  const [secondsLeft, setSecondsLeft] = useState(
+    (startExam?.estimatedMinutes ?? 35) * 60
+  );
+  const [timerRunning, setTimerRunning] = useState(true);
 
   const [listeningAnswers, setListeningAnswers] = useState<Record<string, number>>({});
   const [readingAnswers, setReadingAnswers] = useState<Record<string, number>>({});
@@ -124,6 +145,14 @@ export default function DelfExamRunner({
   const activeExam = exams.find((e) => e.id === selectedExamId) ?? exams[0];
 
   useEffect(() => {
+    if (!timerRunning || report) return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, report]);
+
+  useEffect(() => {
     return () => {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
@@ -136,9 +165,12 @@ export default function DelfExamRunner({
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    const nextExam = exams.find((e) => e.id === examId);
     setPlayingDocId(null);
     setSelectedExamId(examId);
     setStep(0);
+    setSecondsLeft((nextExam?.estimatedMinutes ?? 35) * 60);
+    setTimerRunning(true);
     setListeningAnswers({});
     setReadingAnswers({});
     setWritingText("");
@@ -236,6 +268,7 @@ export default function DelfExamRunner({
     }
     recognitionRef.current?.stop();
     setRecording(false);
+    setTimerRunning(false);
     setSubmitting(true);
     setError(null);
 
@@ -393,21 +426,38 @@ export default function DelfExamRunner({
       id="delf-exam-runner"
       className="rounded-2xl bg-[#1E1726] border border-[#E091A6]/35 p-6 sm:p-8 space-y-6 animate-atelier-in shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)]"
     >
-      {/* Runner Header & Exam Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F5EFF2]/10">
+      {/* Runner Header, Countdown Timer & Exam Switcher */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#F5EFF2]/10">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6]">
-            Auto-Graded DELF Simulation
+            On-Site DELF Exam Hall
           </p>
           <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#F5EFF2]">
             {activeExam.title}
           </h2>
           <p className="text-xs text-[#F5EFF2]/50 mt-0.5">
-            {activeExam.formatLabel} · Scores save automatically to Firestore &amp; Line Graph
+            {activeExam.theme}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Live Countdown Timer */}
+          <button
+            id="exam-timer-toggle-btn"
+            type="button"
+            onClick={() => setTimerRunning((r) => !r)}
+            title="Click to pause or resume exam timer"
+            className="h-9 px-3 rounded-lg bg-[#14101A] border border-[#E091A6]/30 text-xs font-medium text-[#F5EFF2] inline-flex items-center gap-1.5 tabular-nums cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5 text-[#E091A6]" />
+            <span>{formatCountdown(secondsLeft)}</span>
+            {timerRunning ? (
+              <Pause className="w-3 h-3 text-[#F5EFF2]/45" />
+            ) : (
+              <Play className="w-3 h-3 text-[#E091A6]" />
+            )}
+          </button>
+
           <select
             id="delf-exam-paper-select"
             value={activeExam.id}
@@ -416,10 +466,11 @@ export default function DelfExamRunner({
           >
             {exams.map((ex) => (
               <option key={ex.id} value={ex.id}>
-                DELF {ex.level} — {ex.title.split("—")[1]?.trim() ?? ex.title}
+                {ex.shortLabel}
               </option>
             ))}
           </select>
+
           <button
             type="button"
             onClick={onClose}

@@ -111,8 +111,13 @@ test("AI Speaking Partner scores all 4 DELF criteria and returns phrasing upgrad
   assert.ok(evaluation.phrasingUpgrades.length >= 2);
 });
 
-test("gradeFullDelfExam grades all 4 DELF sections automatically out of 25 each", () => {
-  const b1Exam = DELF_EXAM_PAPERS.find((e) => e.id === "delf-b1-new-1")!;
+test("gradeFullDelfExam grades all 4 DELF sections automatically out of 25 each across 7 on-site papers", () => {
+  assert.equal(DELF_EXAM_PAPERS.length, 7);
+  assert.equal(DELF_EXAM_PAPERS.filter((p) => p.level === "B1").length, 4);
+  assert.equal(DELF_EXAM_PAPERS.filter((p) => p.level === "B2").length, 2);
+  assert.equal(DELF_EXAM_PAPERS.filter((p) => p.level === "A2").length, 1);
+
+  const b1Exam = DELF_EXAM_PAPERS.find((e) => e.id === "delf-b1-paper-1")!;
   const listeningAnswers: Record<string, number> = {};
   for (const doc of b1Exam.listening) {
     for (const q of doc.questions) {
