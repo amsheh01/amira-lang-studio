@@ -12,6 +12,7 @@ import {
   SEED_LANGUAGES,
   SEED_RESOURCES,
 } from "./seed-data";
+import { DELF_EXAM_PAPERS, gradeFullDelfExam } from "./delf-exams";
 import { evaluateSpeakingResponse } from "./speaking-evaluator";
 import {
   buildStudioSnapshot,
@@ -108,4 +109,38 @@ test("AI Speaking Partner scores all 4 DELF criteria and returns phrasing upgrad
   );
   assert.ok(evaluation.overallScore >= 12 && evaluation.overallScore <= 25);
   assert.ok(evaluation.phrasingUpgrades.length >= 2);
+});
+
+test("gradeFullDelfExam grades all 4 DELF sections automatically out of 25 each", () => {
+  const b1Exam = DELF_EXAM_PAPERS.find((e) => e.id === "delf-b1-new-1")!;
+  const listeningAnswers: Record<string, number> = {};
+  for (const doc of b1Exam.listening) {
+    for (const q of doc.questions) {
+      listeningAnswers[q.id] = q.correctIndex;
+    }
+  }
+  const readingAnswers: Record<string, number> = {};
+  for (const doc of b1Exam.reading) {
+    for (const q of doc.questions) {
+      readingAnswers[q.id] = q.correctIndex;
+    }
+  }
+
+  const report = gradeFullDelfExam({
+    exam: b1Exam,
+    listeningAnswers,
+    readingAnswers,
+    writingText:
+      "À mon avis, remplacer certains parkings du centre-ville par des jardins partagés et des pistes cyclables constitue une initiative pertinente. D'une part, cela améliore durablement la qualité de l'air et favorise la convivialité dans le quartier.\n\nCependant, bien que ce projet soit bénéfique sur le plan écologique, il convient de penser aux commerçants et aux personnes à mobilité réduite. En conclusion, il faudrait aménager des parkings relais en périphérie afin que chacun puisse accéder facilement au centre-ville.",
+    speakingTranscript:
+      "Selon moi, le télétravail améliore l'équilibre quotidien car il réduit les trajets. Toutefois, bien que ce soit pratique, il faut que les équipes maintiennent des moments en présentiel.",
+    speakingInputMode: "text",
+  });
+
+  assert.equal(report.scores.listening, 25);
+  assert.equal(report.scores.reading, 25);
+  assert.ok(report.scores.writing >= 17);
+  assert.ok(report.scores.speaking >= 14);
+  assert.equal(report.passed, true);
+  assert.ok(report.totalScore >= 80);
 });

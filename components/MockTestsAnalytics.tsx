@@ -1,7 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { BarChart3, CheckCircle2, Plus, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  ArrowUpRight,
+  BarChart3,
+  CheckCircle2,
+  FileText,
+  PlayCircle,
+  Plus,
+  Sparkles,
+} from "lucide-react";
+import DelfExamRunner, { type SafeDelfExam } from "./DelfExamRunner";
+import ScoreLineChart, {
+  type LineChartPoint,
+  type MultiLineSeries,
+} from "./ScoreLineChart";
 import type {
   CefrLevel,
   DelfSkillKey,
@@ -10,6 +23,13 @@ import type {
   StudioSnapshot,
 } from "@/lib/types";
 
+interface OfficialPastPaper {
+  level: string;
+  title: string;
+  url: string;
+  note: string;
+}
+
 interface MockTestsAnalyticsProps {
   mockTests: MockTestDoc[];
   skillTrends: SkillTrend[];
@@ -17,6 +37,14 @@ interface MockTestsAnalyticsProps {
 }
 
 type AnalyticsTab = "overview" | DelfSkillKey;
+type OverviewChartMode = "total" | "skills";
+
+const SKILL_COLORS: Record<DelfSkillKey, string> = {
+  listening: "#E091A6",
+  reading: "#A882DD",
+  writing: "#E8C297",
+  speaking: "#84C9C0",
+};
 
 export default function MockTestsAnalytics({
   mockTests,
@@ -24,9 +52,15 @@ export default function MockTestsAnalytics({
   onSnapshotUpdated,
 }: MockTestsAnalyticsProps) {
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("overview");
-  const [showForm, setShowForm] = useState(false);
+  const [overviewMode, setOverviewMode] = useState<OverviewChartMode>("total");
+  const [showExamRunner, setShowExamRunner] = useState(false);
+  const [showManualForm, setShowManualForm] = useState(false);
 
-  const [testName, setTestName] = useState("ABC DELF B1 — Examen Blanc #3");
+  const [exams, setExams] = useState<SafeDelfExam[]>([]);
+  const [officialPapers, setOfficialPapers] = useState<OfficialPastPaper[]>([]);
+
+  // Optional manual paper-score entry state
+  const [testName, setTestName] = useState("DELF B1 Sample Paper #4 (New Format)");
   const [level, setLevel] = useState<CefrLevel>("B1");
   const [listening, setListening] = useState(17);
   const [reading, setReading] = useState(20);
@@ -36,16 +70,61 @@ export default function MockTestsAnalytics({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    async function loadExams() {
+      const res = await fetch("/api/mock-tests/grade", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (active) {
+        if (Array.isArray(data.exams)) setExams(data.exams);
+        if (Array.isArray(data.officialPastPapers)) {
+          setOfficialPapers(data.officialPastPapers);
+        }
+      }
+    }
+    void loadExams();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const formTotal = Number(
     (listening + reading + writing + speaking).toFixed(1)
   );
+
+  // Chronological ascending order for the Line Graph (oldest -> newest)
+  const ascendingTests = [...mockTests].reverse();
+
+  const totalPoints: LineChartPoint[] = ascendingTests.map((t) => ({
+    label: t.testName,
+    date: t.date,
+    level: t.level,
+    value: t.totalScore,
+  }));
+
+  const multiSkillSeries: MultiLineSeries[] = skillTrends.map((t) => ({
+    id: t.skill,
+    label: t.label,
+    color: SKILL_COLORS[t.skill],
+    values: t.history.map((h) => h.score),
+  }));
 
   const selectedTrend =
     activeTab === "overview"
       ? null
       : (skillTrends.find((t) => t.skill === activeTab) ?? null);
 
-  async function handleLogTest(e: React.FormEvent) {
+  const selectedSkillPoints: LineChartPoint[] = selectedTrend
+    ? selectedTrend.history.map((h) => ({
+        label: h.testName,
+        date: h.date,
+        level: h.level,
+        value: h.score,
+      }))
+    : [];
+
+  async function handleLogManualTest(e: React.FormEvent) {
     e.preventDefault();
     if (!testName.trim() || submitting) return;
 
@@ -71,9 +150,8 @@ export default function MockTestsAnalytics({
       if (data.snapshot) {
         onSnapshotUpdated(data.snapshot as StudioSnapshot);
       }
-      setShowForm(false);
+      setShowManualForm(false);
       setNotes("");
-      setTestName(`ABC DELF ${level} — Examen Blanc #${mockTests.length + 2}`);
     } catch {
       setError("Network error while saving mock test.");
     } finally {
@@ -101,41 +179,70 @@ export default function MockTestsAnalytics({
 
   return (
     <div className="space-y-6 animate-atelier-in">
-      {/* Header */}
+      {/* Header & Primary Action Buttons */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] mb-1">
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>DELF B1 / B2 Exam Telemetry</span>
+            <span>DELF B1 / B2 Auto-Graded Exam &amp; Line Graph</span>
           </div>
           <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
             Mock Tests Analytics
           </h1>
           <p className="text-xs text-[#F5EFF2]/60 mt-1">
-            Four official sections scored out of 25 each (pass ≥ 50/100, ≥ 5/25 per skill).
+            Take a full auto-graded DELF exam inside the studio — scores record automatically to Firestore and plot on your Line Graph.
           </p>
         </div>
 
-        <button
-          id="toggle-log-mock-btn"
-          type="button"
-          onClick={() => setShowForm((s) => !s)}
-          className="h-10 px-4 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A] font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{showForm ? "Close Form" : "Log Full DELF Exam"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            id="take-full-delf-exam-btn"
+            type="button"
+            onClick={() => {
+              setShowManualForm(false);
+              setShowExamRunner((s) => !s);
+            }}
+            className="h-10 px-4 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A] font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <PlayCircle className="w-4 h-4" />
+            <span>
+              {showExamRunner ? "Hide Exam Runner" : "Take Full DELF Exam"}
+            </span>
+          </button>
+
+          <button
+            id="toggle-log-mock-btn"
+            type="button"
+            onClick={() => {
+              setShowExamRunner(false);
+              setShowManualForm((s) => !s);
+            }}
+            className="h-10 px-3.5 rounded-xl bg-[#1E1726] hover:bg-[#271F32] border border-[#F5EFF2]/12 text-[#F5EFF2]/80 font-medium text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Log Paper Score</span>
+          </button>
+        </div>
       </div>
 
-      {/* Log Full DELF Exam Form */}
-      {showForm && (
+      {/* Interactive 4-Section Auto-Graded DELF Exam Runner */}
+      {showExamRunner && exams.length > 0 && (
+        <DelfExamRunner
+          exams={exams}
+          onClose={() => setShowExamRunner(false)}
+          onExamGraded={(nextSnap) => onSnapshotUpdated(nextSnap)}
+        />
+      )}
+
+      {/* Optional Manual Log Form (for offline PDF past papers) */}
+      {showManualForm && (
         <form
-          onSubmit={(e) => void handleLogTest(e)}
+          onSubmit={(e) => void handleLogManualTest(e)}
           className="rounded-2xl bg-[#1E1726] border border-[#E091A6]/35 p-6 space-y-5 animate-atelier-in"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F5EFF2]/8">
             <h2 className="font-editorial text-lg font-semibold text-[#F5EFF2]">
-              Record Full DELF Simulation
+              Log Offline Past-Paper Score
             </h2>
             <span className="text-sm font-semibold text-[#E091A6] tabular-nums">
               Total: {formTotal} / 100
@@ -179,7 +286,6 @@ export default function MockTestsAnalytics({
             </div>
           </div>
 
-          {/* 4 Section Scores /25 */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {(
               [
@@ -232,7 +338,7 @@ export default function MockTestsAnalytics({
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => setShowManualForm(false)}
               className="h-10 px-4 rounded-xl bg-[#14101A] text-xs text-[#F5EFF2]/70 hover:text-[#F5EFF2] cursor-pointer"
             >
               Cancel
@@ -243,164 +349,161 @@ export default function MockTestsAnalytics({
               disabled={submitting}
               className="h-10 px-5 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] disabled:opacity-50 text-[#14101A] font-semibold text-xs cursor-pointer"
             >
-              {submitting ? "Saving & Syncing..." : "Save Exam to Firestore"}
+              {submitting ? "Saving..." : "Save to Firestore"}
             </button>
           </div>
         </form>
       )}
 
       {/* Per-Skill Interactive Tabs with ↗ / ↘ Trend Indicators */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          id="mock-tab-overview"
-          type="button"
-          onClick={() => setActiveTab("overview")}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-            activeTab === "overview"
-              ? "bg-[#E091A6] text-[#14101A]"
-              : "bg-[#1E1726] text-[#F5EFF2]/75 border border-[#F5EFF2]/10 hover:border-[#E091A6]/40"
-          }`}
-        >
-          All 4 Skills
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="mock-tab-overview"
+            type="button"
+            onClick={() => setActiveTab("overview")}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "overview"
+                ? "bg-[#E091A6] text-[#14101A]"
+                : "bg-[#1E1726] text-[#F5EFF2]/75 border border-[#F5EFF2]/10 hover:border-[#E091A6]/40"
+            }`}
+          >
+            All Skills
+          </button>
 
+          {skillTrends.map((t) => {
+            const isSelected = activeTab === t.skill;
+            const arrow = t.trend === "up" ? "↗" : t.trend === "down" ? "↘" : "→";
+            return (
+              <button
+                key={t.skill}
+                id={`mock-tab-${t.skill}`}
+                type="button"
+                onClick={() => setActiveTab(t.skill)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors inline-flex items-center gap-2 cursor-pointer ${
+                  isSelected
+                    ? "bg-[#271F32] text-[#F5EFF2] border border-[#E091A6]/60"
+                    : "bg-[#1E1726] text-[#F5EFF2]/75 border border-[#F5EFF2]/10 hover:border-[#A882DD]/45"
+                }`}
+              >
+                <span>{t.label}</span>
+                <span
+                  className={`text-[11px] font-semibold ${
+                    t.trend === "up"
+                      ? "text-[#E091A6]"
+                      : t.trend === "down"
+                        ? "text-[#A882DD]"
+                        : "text-[#F5EFF2]/45"
+                  }`}
+                >
+                  {arrow}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Toggle Total /100 vs 4-Skill Overlay in Overview tab */}
+        {activeTab === "overview" && (
+          <div className="inline-flex rounded-xl bg-[#1E1726] border border-[#F5EFF2]/10 p-1 text-[11px]">
+            <button
+              id="chart-mode-total"
+              type="button"
+              onClick={() => setOverviewMode("total")}
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                overviewMode === "total"
+                  ? "bg-[#2A2036] text-[#E091A6] font-semibold"
+                  : "text-[#F5EFF2]/60 hover:text-[#F5EFF2]"
+              }`}
+            >
+              Total /100
+            </button>
+            <button
+              id="chart-mode-skills"
+              type="button"
+              onClick={() => setOverviewMode("skills")}
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                overviewMode === "skills"
+                  ? "bg-[#2A2036] text-[#E091A6] font-semibold"
+                  : "text-[#F5EFF2]/60 hover:text-[#F5EFF2]"
+              }`}
+            >
+              4-Skill Lines
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* INTERACTIVE LINE GRAPH */}
+      {activeTab === "overview" ? (
+        overviewMode === "total" ? (
+          <ScoreLineChart
+            title="DELF Total Score Trajectory"
+            subtitle="Hover or click any point to inspect exam score & delta"
+            maxValue={100}
+            passThreshold={50}
+            passLabel="DELF Pass (50/100)"
+            points={totalPoints}
+            accentColor="#E091A6"
+          />
+        ) : (
+          <ScoreLineChart
+            title="Four-Skill Comparison (/25)"
+            subtitle="Listening, Reading, Writing & Speaking side-by-side"
+            maxValue={25}
+            passThreshold={12.5}
+            passLabel="Target Baseline (12.5/25)"
+            points={totalPoints}
+            multiSeries={multiSkillSeries}
+          />
+        )
+      ) : selectedTrend ? (
+        <ScoreLineChart
+          title={`${selectedTrend.label} Trajectory`}
+          subtitle={`${selectedTrend.frenchLabel} · scored out of 25`}
+          maxValue={25}
+          passThreshold={12.5}
+          passLabel="50% Benchmark (12.5/25)"
+          points={selectedSkillPoints}
+          accentColor={SKILL_COLORS[selectedTrend.skill]}
+        />
+      ) : null}
+
+      {/* Per-Skill Summary Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {skillTrends.map((t) => {
           const isSelected = activeTab === t.skill;
-          const arrow = t.trend === "up" ? "↗" : t.trend === "down" ? "↘" : "→";
           return (
             <button
               key={t.skill}
-              id={`mock-tab-${t.skill}`}
               type="button"
               onClick={() => setActiveTab(t.skill)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors inline-flex items-center gap-2 cursor-pointer ${
+              className={`text-left rounded-2xl p-4 border transition-colors cursor-pointer ${
                 isSelected
-                  ? "bg-[#271F32] text-[#F5EFF2] border border-[#E091A6]/60"
-                  : "bg-[#1E1726] text-[#F5EFF2]/75 border border-[#F5EFF2]/10 hover:border-[#A882DD]/45"
+                  ? "bg-[#261D32] border-[#E091A6]/55"
+                  : "bg-[#1E1726] border-[#F5EFF2]/10 hover:border-[#E091A6]/35"
               }`}
             >
-              <span>{t.label}</span>
-              <span
-                className={`text-[11px] font-semibold ${
-                  t.trend === "up"
-                    ? "text-[#E091A6]"
-                    : t.trend === "down"
-                      ? "text-[#A882DD]"
-                      : "text-[#F5EFF2]/45"
-                }`}
-              >
-                {arrow}
-              </span>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-xs font-medium text-[#F5EFF2]/75">
+                  {t.label}
+                </span>
+                {renderTrendArrow(t.trend, t.delta)}
+              </div>
+              <p className="font-editorial text-2xl font-semibold text-[#F5EFF2] tabular-nums">
+                {t.latestScore !== null ? t.latestScore : "—"}
+                <span className="text-xs text-[#F5EFF2]/45"> / 25</span>
+              </p>
             </button>
           );
         })}
       </div>
 
-      {/* Overview Grid OR Single Skill Deep Dive */}
-      {activeTab === "overview" ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {skillTrends.map((t) => {
-            const pct = t.latestScore !== null ? Math.round((t.latestScore / 25) * 100) : 0;
-            return (
-              <div
-                key={t.skill}
-                onClick={() => setActiveTab(t.skill)}
-                className="rounded-2xl bg-[#1E1726] border border-[#F5EFF2]/10 hover:border-[#E091A6]/35 p-5 space-y-3 transition-colors cursor-pointer"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-editorial text-lg font-semibold text-[#F5EFF2]">
-                      {t.label}
-                    </p>
-                    <p className="text-[11px] text-[#F5EFF2]/45">{t.frenchLabel}</p>
-                  </div>
-                  {renderTrendArrow(t.trend, t.delta)}
-                </div>
-
-                <div className="flex items-baseline justify-between">
-                  <span className="font-editorial text-2xl font-semibold text-[#F5EFF2] tabular-nums">
-                    {t.latestScore !== null ? t.latestScore : "—"}
-                    <span className="text-xs text-[#F5EFF2]/45"> / 25</span>
-                  </span>
-                  {t.previousScore !== null && (
-                    <span className="text-[11px] text-[#F5EFF2]/45">
-                      Prev: {t.previousScore}/25
-                    </span>
-                  )}
-                </div>
-
-                <div className="h-1.5 rounded-full bg-[#14101A] overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${pct}%`,
-                      background:
-                        t.trend === "down"
-                          ? "#A882DD"
-                          : "linear-gradient(90deg, #A882DD 0%, #E091A6 100%)",
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : selectedTrend ? (
-        <section className="rounded-2xl bg-[#1E1726] border border-[#E091A6]/30 p-6 sm:p-7 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#F5EFF2]/8">
-            <div>
-              <h2 className="font-editorial text-2xl font-semibold text-[#F5EFF2]">
-                {selectedTrend.label} ·{" "}
-                <span className="text-[#E091A6]">
-                  {selectedTrend.latestScore ?? "—"}/25
-                </span>
-              </h2>
-              <p className="text-xs text-[#F5EFF2]/55">
-                {selectedTrend.frenchLabel} progression across logged DELF simulations
-              </p>
-            </div>
-            <div className="px-3 py-1.5 rounded-lg bg-[#14101A] border border-[#F5EFF2]/10">
-              {renderTrendArrow(selectedTrend.trend, selectedTrend.delta)}
-            </div>
-          </div>
-
-          {/* Minimal Bar Progression Chart */}
-          <div className="space-y-3">
-            {selectedTrend.history.map((point, idx) => {
-              const widthPct = Math.round((point.score / 25) * 100);
-              return (
-                <div key={`${point.testName}-${idx}`} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#F5EFF2]/80 font-medium">
-                      {point.testName}{" "}
-                      <span className="text-[#F5EFF2]/40">({point.date})</span>
-                    </span>
-                    <span className="font-semibold text-[#E091A6] tabular-nums">
-                      {point.score} / 25
-                    </span>
-                  </div>
-                  <div className="h-2.5 rounded-full bg-[#14101A] overflow-hidden border border-[#F5EFF2]/6">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${widthPct}%`,
-                        background:
-                          "linear-gradient(90deg, #A882DD 0%, #E091A6 100%)",
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
-
-      {/* Full Exam History Table */}
+      {/* Logged DELF Exam History */}
       <section className="rounded-2xl bg-[#1E1726] border border-[#F5EFF2]/10 overflow-hidden">
         <div className="px-6 py-4 border-b border-[#F5EFF2]/8 flex items-center justify-between">
           <h3 className="font-editorial text-lg font-semibold text-[#F5EFF2]">
-            Logged DELF Mock Exams
+            Recorded DELF Exams
           </h3>
           <span className="text-xs text-[#F5EFF2]/45 tabular-nums">
             {mockTests.length} total
@@ -479,10 +582,49 @@ export default function MockTestsAnalytics({
         </div>
       </section>
 
+      {/* Official CIEP Past Papers Library (delfdalf.fr) */}
+      {officialPapers.length > 0 && (
+        <section className="rounded-2xl bg-[#1E1726]/85 border border-[#F5EFF2]/10 p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-[#A882DD]" />
+            <h3 className="font-editorial text-base font-semibold text-[#F5EFF2]">
+              Official CIEP Past Papers Library (delfdalf.fr)
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {officialPapers.map((paper) => (
+              <a
+                key={paper.url}
+                href={paper.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl bg-[#14101A]/80 hover:bg-[#241B2F] border border-[#F5EFF2]/8 hover:border-[#E091A6]/40 p-3.5 transition-colors flex flex-col justify-between gap-2"
+              >
+                <div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#E091A6]">
+                    {paper.level}
+                  </span>
+                  <p className="text-xs font-medium text-[#F5EFF2] mt-1">
+                    {paper.title}
+                  </p>
+                  <p className="text-[11px] text-[#F5EFF2]/50 mt-1 leading-relaxed">
+                    {paper.note}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A882DD]">
+                  <span>Open PDFs &amp; Audio</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </span>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="flex items-center gap-2 text-[11px] text-[#F5EFF2]/45">
         <Sparkles className="w-3.5 h-3.5 text-[#A882DD]" />
         <span>
-          Every logged DELF exam automatically updates your weak areas in Focus Studio, Adaptive Workbook targeting, and Auto CEFR Pathway milestones.
+          Auto-graded DELF exams automatically save to Firestore, update your Line Graph, adjust weak areas in Focus Studio, and unlock CEFR milestones.
         </span>
       </div>
     </div>
