@@ -1,3 +1,8 @@
+import {
+  EDITO_B1_QUESTIONS,
+  EDITO_B1_UNITS,
+  type LessonBrief,
+} from "./edito-b1-curriculum";
 import type {
   CefrLevel,
   DailySessionDoc,
@@ -19,6 +24,7 @@ export interface PathwayStageDefinition {
   examPaperId?: string;
   questionIds?: string[];
   bookRef: string;
+  lesson?: LessonBrief;
 }
 
 export interface PathwayStageStatus extends PathwayStageDefinition {
@@ -667,7 +673,25 @@ export const STAGE_QUESTION_BANK: PracticeQuestion[] = [
     explanation:
       "« Certes..., néanmoins... » structure une concession équilibrée de niveau B2.",
   },
+  ...EDITO_B1_QUESTIONS,
 ];
+
+const EDITO_B1_PATHWAY_STAGES: PathwayStageDefinition[] = EDITO_B1_UNITS.map(
+  (unit, idx) => ({
+    id: unit.stageId,
+    order: 4 + idx,
+    chapter: "B1",
+    chapterTitle: "Chapter 2 · Édito B1 (Unités 1 → 12)",
+    title: unit.title,
+    subtitle: unit.subtitle,
+    skill: unit.primarySkill,
+    kind: "quiz",
+    passScore: 75,
+    questionIds: unit.questions.map((q) => q.id),
+    bookRef: `Édito B1 · ${unit.lesson.pageRange}`,
+    lesson: unit.lesson,
+  })
+);
 
 export const PATHWAY_STAGES: PathwayStageDefinition[] = [
   // ---- CHAPTER 1: A2 FOUNDATION ----
@@ -702,7 +726,7 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
     order: 3,
     chapter: "A2",
     chapterTitle: "Chapter 1 · A2 Foundation Bridge",
-    title: "A2 Checkpoint — Unlock B1",
+    title: "A2 Checkpoint — Unlock Édito B1",
     subtitle: "Core connectors, vocabulary & friendly writing",
     skill: "Vocabulary",
     kind: "quiz",
@@ -711,64 +735,13 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
     bookRef: "ABC DELF A2 · Checkpoint",
   },
 
-  // ---- CHAPTER 2: B1 INDEPENDENCE ----
-  {
-    id: "stage-b1-1",
-    order: 4,
-    chapter: "B1",
-    chapterTitle: "Chapter 2 · DELF B1 Independence",
-    title: "Édito B1: Reading & Opinions",
-    subtitle: "Nuanced viewpoints, collocations & transitions",
-    skill: "Reading",
-    kind: "quiz",
-    passScore: 75,
-    questionIds: ["b1-r1", "b1-r2", "b1-v1", "b1-v2"],
-    bookRef: "Édito B1 · Core Track",
-  },
-  {
-    id: "stage-b1-2",
-    order: 5,
-    chapter: "B1",
-    chapterTitle: "Chapter 2 · DELF B1 Independence",
-    title: "Subjonctif & Pronouns (y / en)",
-    subtitle: "Mastering core B1 grammar triggers",
-    skill: "Grammar",
-    kind: "quiz",
-    passScore: 75,
-    questionIds: ["b1-g1", "b1-g2", "b1-g3", "b1-g4"],
-    bookRef: "Grammaire Progressive · B1",
-  },
-  {
-    id: "stage-b1-3",
-    order: 6,
-    chapter: "B1",
-    chapterTitle: "Chapter 2 · DELF B1 Independence",
-    title: "TV5MONDE: Broadcast Listening",
-    subtitle: "Idioms, radio nuance & natural-speed audio",
-    skill: "Listening",
-    kind: "quiz",
-    passScore: 75,
-    questionIds: ["b1-l1", "b1-l2", "b1-l3", "b1-l4"],
-    bookRef: "TV5MONDE · Authentic Media",
-  },
-  {
-    id: "stage-b1-4",
-    order: 7,
-    chapter: "B1",
-    chapterTitle: "Chapter 2 · DELF B1 Independence",
-    title: "ABC DELF B1: Argumentation",
-    subtitle: "Structured essays & diplomatic spoken interaction",
-    skill: "Writing",
-    kind: "quiz",
-    passScore: 75,
-    questionIds: ["b1-w1", "b1-w2", "b1-s1", "b1-w3"],
-    bookRef: "ABC DELF B1 · Exam Prep",
-  },
+  // ---- CHAPTER 2: REAL ÉDITO B1 (UNITÉS 1 → 12) + DELF B1 EXAM ----
+  ...EDITO_B1_PATHWAY_STAGES,
   {
     id: "stage-b1-5",
-    order: 8,
+    order: 16,
     chapter: "B1",
-    chapterTitle: "Chapter 2 · DELF B1 Independence",
+    chapterTitle: "Chapter 2 · Édito B1 (Unités 1 → 12)",
     title: "DELF B1 Graduation Exam — Unlock B2",
     subtitle: "Pass a full 4-section DELF B1 exam (≥ 50/100)",
     skill: "Writing",
@@ -781,7 +754,7 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
   // ---- CHAPTER 3: B2 MASTERY ----
   {
     id: "stage-b2-1",
-    order: 9,
+    order: 17,
     chapter: "B2",
     chapterTitle: "Chapter 3 · DELF B2 Mastery",
     title: "Édito B2: Editorial Critique",
@@ -794,7 +767,7 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
   },
   {
     id: "stage-b2-2",
-    order: 10,
+    order: 18,
     chapter: "B2",
     chapterTitle: "Chapter 3 · DELF B2 Mastery",
     title: "Formal Register & Complex Syntax",
@@ -807,7 +780,7 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
   },
   {
     id: "stage-b2-3",
-    order: 11,
+    order: 19,
     chapter: "B2",
     chapterTitle: "Chapter 3 · DELF B2 Mastery",
     title: "ABC DELF B2: Debate & Concession",
@@ -820,7 +793,7 @@ export const PATHWAY_STAGES: PathwayStageDefinition[] = [
   },
   {
     id: "stage-b2-4",
-    order: 12,
+    order: 20,
     chapter: "B2",
     chapterTitle: "Chapter 3 · DELF B2 Mastery",
     title: "DELF B2 Certification Boss Exam",

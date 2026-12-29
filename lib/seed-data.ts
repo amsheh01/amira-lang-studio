@@ -52,16 +52,17 @@ export const SEED_RESOURCES: ResourceDoc[] = [
   {
     id: "res-edito-b1",
     languageId: "fr",
-    title: "Édito B1 — Unité 4 : S'informer & Débattre",
-    subtitle: "Didier FLE · Méthode de français B1",
+    title: "Édito B1 — Unité 1 : Vivre ensemble (pp. 11–26)",
+    subtitle: "Didier FLE (2018) · Méthode de français B1 (12 Unités)",
     track: "Core Track",
     level: "B1",
     skills: ["Reading", "Listening", "Speaking", "Grammar"],
     status: "in_progress",
     suggestedDurationMin: 30,
     notebookLmUrl: "https://notebooklm.google.com/",
-    resourceUrl: "https://didierfle.com/produit/edito-b1-2e-edition-livre-didierfle-app/",
-    currentUnit: "Unité 4 · Exprimer son opinion nuancée",
+    resourceUrl:
+      "https://drive.google.com/file/d/1tNQOugEsQj27d3tbXy3YvjC-YqSnTQf_/view?usp=sharing",
+    currentUnit: "Unité 1 · Subjonctif présent, négation/restriction & La Louve",
   },
   {
     id: "res-edito-b2",

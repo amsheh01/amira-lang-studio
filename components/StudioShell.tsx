@@ -118,7 +118,7 @@ export default function StudioShell() {
   };
 
   const completedStages = snapshot?.pathway.completedStageCount ?? 0;
-  const totalStages = snapshot?.pathway.totalStageCount ?? 12;
+  const totalStages = snapshot?.pathway.totalStageCount ?? 20;
   const currentLevel = snapshot?.pathway.currentLevel ?? "A2";
 
   return (

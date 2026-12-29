@@ -4,19 +4,25 @@ import { useState } from "react";
 import {
   ArrowRight,
   Award,
+  BookOpen,
   CheckCircle2,
   Compass,
+  ExternalLink,
   FastForward,
+  FileText,
   GraduationCap,
   Keyboard,
+  Languages,
   ListChecks,
   Lock,
   MapPin,
   Play,
   RotateCcw,
   Sparkles,
+  Volume2,
   XCircle,
 } from "lucide-react";
+import type { LessonBrief } from "@/lib/edito-b1-curriculum";
 import type { PathwayStageStatus, PathwayState } from "@/lib/pathway-stages";
 import type {
   CefrLevel,
@@ -73,14 +79,14 @@ const CHAPTERS: Array<{
     label: "Chapter 1 · A2",
     title: "A2 Foundation Bridge",
     description:
-      "Consolidate past/future tenses, 1jour1actu comprehension, and core connectors to unlock B1.",
+      "Consolidate past/future tenses, 1jour1actu comprehension, and core connectors to unlock Édito B1.",
   },
   {
     level: "B1",
     label: "Chapter 2 · B1",
-    title: "DELF B1 Independence",
+    title: "Édito B1 · Unités 1 → 12",
     description:
-      "Master Édito B1, Subjonctif, TV5MONDE listening, and pass the DELF B1 Exam to unlock B2.",
+      "Study all 12 units from your Édito B1 (Didier) textbook — grammar, vocabulary, phonetics & authentic texts — then pass the DELF B1 Exam to unlock B2.",
   },
   {
     level: "B2",
@@ -93,6 +99,23 @@ const CHAPTERS: Array<{
 
 const FRENCH_ACCENTS = ["é", "è", "ê", "à", "ç", "ù", "ô", "î", "œ"];
 
+function speakFrenchSample(text: string) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const cleaned = text.replace(/[«»"]/g, "").trim();
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.lang = "fr-FR";
+    utterance.rate = 0.94;
+    const voices = window.speechSynthesis.getVoices();
+    const frVoice = voices.find((v) => v.lang.toLowerCase().startsWith("fr"));
+    if (frVoice) utterance.voice = frVoice;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // Gracefully ignore speech synthesis errors on unsupported environments
+  }
+}
+
 export default function PathwayMap({
   pathway,
   onSnapshotUpdated,
@@ -103,7 +126,9 @@ export default function PathwayMap({
     isPlacementSkip: boolean;
     requiredScore: number;
     questions: SafeStageQuestion[];
+    lesson?: LessonBrief;
   } | null>(null);
+  const [stageMode, setStageMode] = useState<"lesson" | "quiz">("quiz");
   const [loadingStageId, setLoadingStageId] = useState<string | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -140,12 +165,16 @@ export default function PathwayMap({
         setError(data.error || "Unable to open stage.");
         return;
       }
+      const lesson: LessonBrief | undefined =
+        data.stage?.lesson ?? stage.lesson;
       setActiveQuizStage({
         stage,
         isPlacementSkip,
         requiredScore: data.stage?.passScore ?? stage.passScore,
         questions: data.questions ?? [],
+        lesson,
       });
+      setStageMode(!isPlacementSkip && lesson ? "lesson" : "quiz");
     } catch {
       setError("Network error while opening stage.");
     } finally {
@@ -312,6 +341,203 @@ export default function PathwayMap({
       );
     }
 
+    // ==================== BOOK LESSON BRIEF ("LEÇON DU LIVRE") ====================
+    if (stageMode === "lesson" && activeQuizStage.lesson) {
+      const lesson = activeQuizStage.lesson;
+      return (
+        <section
+          id="pathway-stage-lesson"
+          className="rounded-2xl bg-[#1E1726] border border-[#E091A6]/40 p-6 sm:p-8 space-y-6 animate-atelier-in shadow-[0_24px_60px_-24px_rgba(0,0,0,0.7)]"
+        >
+          {/* Lesson Header */}
+          <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#F5EFF2]/10">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6]">
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>
+                  Leçon du Livre · {lesson.bookTitle} · {lesson.pageRange}
+                </span>
+              </div>
+              <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
+                {activeQuizStage.stage.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#F5EFF2]/65">
+                {activeQuizStage.stage.subtitle}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {lesson.driveUrl && (
+                <a
+                  href={lesson.driveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-3.5 rounded-lg bg-[#A882DD]/18 hover:bg-[#A882DD]/30 border border-[#A882DD]/45 text-xs font-medium text-[#F5EFF2] inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <span>Open Édito B1 PDF</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-[#E091A6]" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setStageMode("quiz")}
+                className="h-9 px-3.5 rounded-lg bg-[#E091A6]/18 hover:bg-[#E091A6]/30 border border-[#E091A6]/45 text-xs font-semibold text-[#E091A6] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <span>Skip to Quiz</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveQuizStage(null)}
+                className="h-9 px-3 rounded-lg bg-[#14101A] hover:bg-[#261E31] border border-[#F5EFF2]/10 text-xs text-[#F5EFF2]/70 cursor-pointer"
+              >
+                Back to Map
+              </button>
+            </div>
+          </div>
+
+          {/* 1. Communication Goals */}
+          <div className="rounded-xl bg-[#14101A]/85 border border-[#F5EFF2]/10 p-5 space-y-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A882DD] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#E091A6]" />
+              <span>Objectifs de communication</span>
+            </p>
+            <ul className="space-y-2">
+              {lesson.communicationGoals.map((goal) => (
+                <li
+                  key={goal}
+                  className="text-sm text-[#F5EFF2]/88 flex items-start gap-2.5 leading-relaxed"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#E091A6] mt-2 shrink-0" />
+                  <span>{goal}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* 2. Grammar Focus Cards */}
+          <div className="space-y-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] flex items-center gap-1.5">
+              <Languages className="w-3.5 h-3.5" />
+              <span>Points de Grammaire (Édito B1)</span>
+            </p>
+            <div className="grid grid-cols-1 gap-3">
+              {lesson.grammarFocus.map((point) => (
+                <div
+                  key={point.title}
+                  className="rounded-xl bg-[#14101A]/90 border border-[#F5EFF2]/10 p-5 space-y-2.5"
+                >
+                  <h3 className="font-editorial text-lg font-semibold text-[#F5EFF2]">
+                    {point.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#F5EFF2]/75 leading-relaxed">
+                    {point.rule}
+                  </p>
+                  <div className="rounded-lg bg-[#1E1726] border border-[#E091A6]/25 px-4 py-3 flex items-center justify-between gap-3">
+                    <p className="font-editorial italic text-sm sm:text-base text-[#F5EFF2]/95">
+                      {point.exampleFr}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => speakFrenchSample(point.exampleFr)}
+                      title="Écouter l'exemple en français"
+                      aria-label={`Listen to ${point.title} example`}
+                      className="h-8 w-8 rounded-lg bg-[#14101A] hover:bg-[#2A2036] border border-[#E091A6]/35 text-[#E091A6] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 3. Key Vocabulary Grid */}
+          <div className="space-y-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A882DD]">
+              Vocabulaire Clé de l&apos;Unité
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {lesson.keyVocabulary.map((item) => (
+                <div
+                  key={item.fr}
+                  className="rounded-xl bg-[#14101A]/85 border border-[#F5EFF2]/10 px-4 py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#F5EFF2] truncate">
+                      {item.fr}
+                    </p>
+                    <p className="text-xs text-[#F5EFF2]/60 truncate">
+                      {item.en}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => speakFrenchSample(item.fr)}
+                    title="Écouter la prononciation"
+                    aria-label={`Pronounce ${item.fr}`}
+                    className="h-7 w-7 rounded-md bg-[#1E1726] hover:bg-[#2A2036] border border-[#F5EFF2]/10 text-[#E091A6] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 4. Phonetics & Authentic Book Document */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-xl bg-[#14101A]/85 border border-[#A882DD]/30 p-4 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A882DD] flex items-center gap-1.5">
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>Phonétique</span>
+              </p>
+              <p className="text-xs sm:text-sm text-[#F5EFF2]/80 leading-relaxed">
+                {lesson.phoneticsTip}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#14101A]/85 border border-[#E091A6]/30 p-4 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5" />
+                <span>Document Authentique du Livre</span>
+              </p>
+              <p className="text-sm font-semibold text-[#F5EFF2]">
+                {lesson.authenticSpotlight.title}
+              </p>
+              <p className="text-xs text-[#F5EFF2]/75 leading-relaxed">
+                {lesson.authenticSpotlight.summary}
+              </p>
+            </div>
+          </div>
+
+          {/* Footer Primary CTA -> Unit Quiz */}
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-[#F5EFF2]/10">
+            <p className="text-xs text-[#F5EFF2]/60">
+              Ready to test this unit? Score{" "}
+              <strong className="text-[#E091A6]">
+                ≥ {activeQuizStage.requiredScore}%
+              </strong>{" "}
+              on the {activeQuizStage.questions.length}-question quiz to unlock
+              the next unit.
+            </p>
+            <button
+              id="start-unit-quiz-btn"
+              type="button"
+              onClick={() => setStageMode("quiz")}
+              className="h-12 px-6 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A] font-semibold text-sm inline-flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <span>
+                Start Unit Quiz ({activeQuizStage.questions.length} Questions ·
+                Pass ≥ {activeQuizStage.requiredScore}%)
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      );
+    }
+
     const q = activeQuizStage.questions[questionIdx];
     const currentAnswer = q ? (answers[q.id] ?? "") : "";
     const isLast = questionIdx === activeQuizStage.questions.length - 1;
@@ -333,13 +559,25 @@ export default function PathwayMap({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveQuizStage(null)}
-            className="h-9 px-3 rounded-lg bg-[#14101A] hover:bg-[#261E31] border border-[#F5EFF2]/10 text-xs text-[#F5EFF2]/70 cursor-pointer"
-          >
-            Back to Map
-          </button>
+          <div className="flex items-center gap-2">
+            {activeQuizStage.lesson && !activeQuizStage.isPlacementSkip && (
+              <button
+                type="button"
+                onClick={() => setStageMode("lesson")}
+                className="h-9 px-3 rounded-lg bg-[#A882DD]/18 hover:bg-[#A882DD]/30 border border-[#A882DD]/40 text-xs text-[#F5EFF2] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#E091A6]" />
+                <span>Lesson Brief</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveQuizStage(null)}
+              className="h-9 px-3 rounded-lg bg-[#14101A] hover:bg-[#261E31] border border-[#F5EFF2]/10 text-xs text-[#F5EFF2]/70 cursor-pointer"
+            >
+              Back to Map
+            </button>
+          </div>
         </div>
 
         {/* Question Progress Bar */}
@@ -631,7 +869,7 @@ export default function PathwayMap({
                     className="h-10 px-4 rounded-xl bg-[#A882DD]/20 hover:bg-[#A882DD]/32 border border-[#A882DD]/45 text-[#F5EFF2] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                   >
                     <FastForward className="w-3.5 h-3.5 text-[#E091A6]" />
-                    <span>Jump to B1 (A2 Test ≥ 80%)</span>
+                    <span>Jump to Édito B1 (A2 Test ≥ 80%)</span>
                   </button>
                 )}
               </div>
@@ -697,6 +935,8 @@ export default function PathwayMap({
                               <Lock className="w-4 h-4" />
                             ) : stage.kind === "exam" ? (
                               <GraduationCap className="w-5 h-5" />
+                            ) : stage.lesson ? (
+                              <BookOpen className="w-5 h-5" />
                             ) : (
                               <Award className="w-5 h-5" />
                             )}
@@ -707,6 +947,12 @@ export default function PathwayMap({
                               <span className="text-[10px] font-semibold uppercase tracking-wider text-[#F5EFF2]/45">
                                 Stage {stage.order} · {stage.skill}
                               </span>
+                              {stage.lesson && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#A882DD]/16 border border-[#A882DD]/35 text-[#E091A6]">
+                                  <BookOpen className="w-2.5 h-2.5" />
+                                  Leçon + Quiz
+                                </span>
+                              )}
                               {isCurrent && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E091A6] text-[#14101A]">
                                   <MapPin className="w-2.5 h-2.5" />
@@ -760,7 +1006,9 @@ export default function PathwayMap({
                                       : "Take Graduation Exam"
                                     : isCompleted
                                       ? "Review"
-                                      : "Start Stage"}
+                                      : stage.lesson
+                                        ? "Open Lesson"
+                                        : "Start Stage"}
                               </span>
                               <ArrowRight className="w-3.5 h-3.5" />
                             </button>

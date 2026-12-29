@@ -12,8 +12,12 @@ import {
   SEED_LANGUAGES,
   SEED_RESOURCES,
 } from "./seed-data";
+import {
+  EDITO_B1_QUESTIONS,
+  EDITO_B1_UNITS,
+} from "./edito-b1-curriculum";
 import { DELF_EXAM_PAPERS, gradeFullDelfExam } from "./delf-exams";
-import { computePathwayState } from "./pathway-stages";
+import { computePathwayState, PATHWAY_STAGES } from "./pathway-stages";
 import { evaluateSpeakingResponse } from "./speaking-evaluator";
 import {
   buildStudioSnapshot,
@@ -105,16 +109,30 @@ test("Adaptive Workbook interleaves MCQ and Typing questions and strictly respec
 });
 
 test("Pathway enforces strict Duolingo-style sequential stage and chapter locks", () => {
-  // Fresh learner: only Stage 1 (A2) is unlocked; Stage 2, B1, and B2 are strictly locked
+  // Confirm full 20-stage curriculum including all 12 Édito B1 units & 48 exercises
+  assert.equal(PATHWAY_STAGES.length, 20);
+  assert.equal(EDITO_B1_UNITS.length, 12);
+  assert.equal(EDITO_B1_QUESTIONS.length, 48);
+  assert.ok(
+    EDITO_B1_UNITS.every(
+      (u) =>
+        u.lesson.grammarFocus.length >= 2 &&
+        u.lesson.keyVocabulary.length >= 4 &&
+        u.questions.length === 4
+    )
+  );
+
+  // Fresh learner: only Stage 1 (A2) is unlocked; Stage 2, Édito B1, and B2 are strictly locked
   const initial = computePathwayState({
     sessions: buildSeedDailySessions(),
     mockTests: buildSeedMockTests(),
   });
   assert.deepEqual(initial.unlockedLevels, ["A2"]);
+  assert.equal(initial.totalStageCount, 20);
   assert.equal(initial.stages[0].status, "current");
   assert.equal(initial.stages[1].status, "locked");
   assert.equal(
-    initial.stages.find((s) => s.id === "stage-b1-1")?.status,
+    initial.stages.find((s) => s.id === "stage-edito-b1-u1")?.status,
     "locked"
   );
   assert.equal(
@@ -122,7 +140,7 @@ test("Pathway enforces strict Duolingo-style sequential stage and chapter locks"
     "locked"
   );
 
-  // Passing A2 stages 1, 2, 3 (>= 75%) unlocks B1 Stage 4 while keeping B2 locked
+  // Passing A2 stages 1, 2, 3 (>= 75%) unlocks Édito B1 Unité 1 (Stage 4) while keeping B2 locked
   const afterA2 = computePathwayState({
     sessions: [
       ...buildSeedDailySessions(),
@@ -144,10 +162,9 @@ test("Pathway enforces strict Duolingo-style sequential stage and chapter locks"
   });
   assert.deepEqual(afterA2.unlockedLevels, ["A2", "B1"]);
   assert.equal(afterA2.currentLevel, "B1");
-  assert.equal(
-    afterA2.stages.find((s) => s.id === "stage-b1-1")?.status,
-    "current"
-  );
+  const u1 = afterA2.stages.find((s) => s.id === "stage-edito-b1-u1");
+  assert.equal(u1?.status, "current");
+  assert.ok(u1?.lesson?.bookTitle.includes("Édito B1"));
   assert.equal(
     afterA2.stages.find((s) => s.id === "stage-b2-1")?.status,
     "locked"
