@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Keyboard,
   ListChecks,
+  Lock,
   RefreshCw,
   Sparkles,
   XCircle,
@@ -31,10 +32,13 @@ interface SafePracticeQuestion {
 
 interface AdaptiveWorkbookProps {
   weakAreas: Skill[];
+  unlockedLevels: CefrLevel[];
+  currentLevel: CefrLevel;
   onProgressUpdated: (unlockedMilestones: string[]) => Promise<void>;
 }
 
 const FRENCH_ACCENTS = ["é", "è", "ê", "à", "ç", "ù", "ô", "î", "œ"];
+const ALL_LEVELS: CefrLevel[] = ["A2", "B1", "B2"];
 const SKILL_FILTERS: Array<Skill | "all"> = [
   "all",
   "Writing",
@@ -47,9 +51,12 @@ const SKILL_FILTERS: Array<Skill | "all"> = [
 
 export default function AdaptiveWorkbook({
   weakAreas,
+  unlockedLevels,
+  currentLevel,
   onProgressUpdated,
 }: AdaptiveWorkbookProps) {
   const [skillFilter, setSkillFilter] = useState<Skill | "all">("all");
+  const [levelFilter, setLevelFilter] = useState<CefrLevel | "unlocked">("unlocked");
   const [questions, setQuestions] = useState<SafePracticeQuestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -60,33 +67,37 @@ export default function AdaptiveWorkbook({
   const [scoresHistory, setScoresHistory] = useState<number[]>([]);
   const [completedDrill, setCompletedDrill] = useState(false);
 
-  const loadQuestions = useCallback(async (filter: Skill | "all") => {
-    setLoading(true);
-    setResult(null);
-    setSelectedOption("");
-    setTypedAnswer("");
-    setCurrentIndex(0);
-    setScoresHistory([]);
-    setCompletedDrill(false);
+  const loadQuestions = useCallback(
+    async (filter: Skill | "all", lvl: CefrLevel | "unlocked" = levelFilter) => {
+      setLoading(true);
+      setResult(null);
+      setSelectedOption("");
+      setTypedAnswer("");
+      setCurrentIndex(0);
+      setScoresHistory([]);
+      setCompletedDrill(false);
 
-    try {
-      const res = await fetch(`/api/practice?lang=fr&skill=${filter}`, {
-        cache: "no-store",
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.questions)) {
-        setQuestions(data.questions);
+      try {
+        const res = await fetch(
+          `/api/practice?lang=fr&skill=${filter}&level=${lvl}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.questions)) {
+          setQuestions(data.questions);
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [levelFilter]
+  );
 
   useEffect(() => {
     let active = true;
     async function init() {
       try {
-        const res = await fetch("/api/practice?lang=fr&skill=all", {
+        const res = await fetch("/api/practice?lang=fr&skill=all&level=unlocked", {
           cache: "no-store",
         });
         const data = await res.json();
@@ -121,7 +132,6 @@ export default function AdaptiveWorkbook({
     setSubmitting(true);
     try {
       const isLast = currentIndex === questions.length - 1;
-      // Preview next accuracy if logging on final question or first milestone check
       const res = await fetch("/api/practice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -164,17 +174,17 @@ export default function AdaptiveWorkbook({
         <div>
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] mb-1">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Weak-Area Adaptive Workbook</span>
+            <span>Level-Gated Adaptive Workbook · Current: {currentLevel}</span>
           </div>
           <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
             Targeted French Practice
           </h1>
           <p className="text-xs text-[#F5EFF2]/60 mt-1">
-            Prioritizing{" "}
+            Strictly filtered to your unlocked Pathway levels (
             <span className="text-[#E091A6] font-medium">
-              {weakAreas.length > 0 ? weakAreas.join(" & ") : "DELF B1/B2 core skills"}
-            </span>{" "}
-            with mixed Choose (MCQ) and Typing drills.
+              {unlockedLevels.join(" → ")}
+            </span>
+            ) — locked levels stay hidden until you pass them on the Pathway.
           </p>
         </div>
 
@@ -188,6 +198,56 @@ export default function AdaptiveWorkbook({
             </p>
           </div>
         )}
+      </div>
+
+      {/* Level Gating Bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setLevelFilter("unlocked");
+            void loadQuestions(skillFilter, "unlocked");
+          }}
+          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+            levelFilter === "unlocked"
+              ? "bg-[#A882DD] text-[#14101A] font-semibold"
+              : "bg-[#1E1726] text-[#F5EFF2]/75 border border-[#F5EFF2]/10 hover:border-[#A882DD]/45"
+          }`}
+        >
+          Unlocked ({unlockedLevels.join("+")})
+        </button>
+
+        {ALL_LEVELS.map((lvl) => {
+          const isUnlocked = unlockedLevels.includes(lvl);
+          const isSelected = levelFilter === lvl;
+          return (
+            <button
+              key={lvl}
+              id={`workbook-level-${lvl}`}
+              type="button"
+              disabled={!isUnlocked}
+              onClick={() => {
+                setLevelFilter(lvl);
+                void loadQuestions(skillFilter, lvl);
+              }}
+              title={
+                isUnlocked
+                  ? `Practice ${lvl} questions`
+                  : `Complete the previous chapter on the Pathway map to unlock ${lvl}`
+              }
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                !isUnlocked
+                  ? "bg-[#181220] text-[#F5EFF2]/35 border border-[#F5EFF2]/8 cursor-not-allowed"
+                  : isSelected
+                    ? "bg-[#A882DD] text-[#14101A] font-semibold cursor-pointer"
+                    : "bg-[#1E1726] text-[#F5EFF2]/75 border border-[#F5EFF2]/10 hover:border-[#A882DD]/45 cursor-pointer"
+              }`}
+            >
+              {!isUnlocked && <Lock className="w-3 h-3" />}
+              <span>{lvl}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Skill Filter Strip */}

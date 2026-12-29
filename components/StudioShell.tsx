@@ -5,6 +5,7 @@ import {
   Award,
   BarChart3,
   BookOpenCheck,
+  Compass,
   Flame,
   Menu,
   Mic,
@@ -17,16 +18,18 @@ import FocusStudio from "./FocusStudio";
 import LanguageDrawer from "./LanguageDrawer";
 import MockTestsAnalytics from "./MockTestsAnalytics";
 import PathwayDrawer from "./PathwayDrawer";
+import PathwayMap from "./PathwayMap";
 import SpeakingPartner from "./SpeakingPartner";
 import type { StudioSnapshot } from "@/lib/types";
 
-type StudioTab = "focus" | "workbook" | "speaking" | "mocks";
+type StudioTab = "pathway" | "focus" | "workbook" | "speaking" | "mocks";
 
 const NAV_TABS: Array<{
   id: StudioTab;
   label: string;
   icon: typeof Target;
 }> = [
+  { id: "pathway", label: "Pathway", icon: Compass },
   { id: "focus", label: "Focus Studio", icon: Target },
   { id: "workbook", label: "Adaptive Workbook", icon: BookOpenCheck },
   { id: "speaking", label: "Speaking Partner", icon: Mic },
@@ -36,7 +39,8 @@ const NAV_TABS: Array<{
 export default function StudioShell() {
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<StudioTab>("focus");
+  const [activeTab, setActiveTab] = useState<StudioTab>("pathway");
+  const [preselectedExamId, setPreselectedExamId] = useState<string | null>(null);
   const [languageDrawerOpen, setLanguageDrawerOpen] = useState(false);
   const [pathwayDrawerOpen, setPathwayDrawerOpen] = useState(false);
   const [submittingMission, setSubmittingMission] = useState(false);
@@ -113,9 +117,9 @@ export default function StudioShell() {
     }
   };
 
-  const completedMilestones =
-    snapshot?.milestones.filter((m) => m.completed).length ?? 0;
-  const totalMilestones = snapshot?.milestones.length ?? 0;
+  const completedStages = snapshot?.pathway.completedStageCount ?? 0;
+  const totalStages = snapshot?.pathway.totalStageCount ?? 12;
+  const currentLevel = snapshot?.pathway.currentLevel ?? "A2";
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[#14101A] text-[#F5EFF2]">
@@ -135,7 +139,7 @@ export default function StudioShell() {
             <Menu className="w-4 h-4 text-[#E091A6]" />
             <div className="text-left hidden sm:block">
               <span className="block text-xs font-semibold text-[#F5EFF2] leading-none">
-                {snapshot?.activeLanguage.name ?? "French"}
+                {snapshot?.activeLanguage.name ?? "French"} · {currentLevel}
               </span>
               <span className="block text-[10px] text-[#E091A6] mt-0.5 leading-none">
                 A2 → B1 → B2
@@ -174,9 +178,9 @@ export default function StudioShell() {
               className="h-10 px-3.5 rounded-xl bg-[#1E1726] hover:bg-[#271F32] border border-[#E091A6]/30 flex items-center gap-2 text-xs font-medium text-[#F5EFF2] transition-colors cursor-pointer"
             >
               <Award className="w-4 h-4 text-[#E091A6]" />
-              <span className="hidden sm:inline">CEFR Pathway</span>
+              <span className="hidden sm:inline">Stages</span>
               <span className="px-1.5 py-0.5 rounded bg-[#E091A6]/18 text-[#E091A6] text-[10px] font-semibold tabular-nums">
-                {completedMilestones}/{totalMilestones}
+                {completedStages}/{totalStages}
               </span>
             </button>
           </div>
@@ -241,6 +245,20 @@ export default function StudioShell() {
           </div>
         ) : (
           <>
+            {activeTab === "pathway" && (
+              <PathwayMap
+                pathway={snapshot.pathway}
+                onSnapshotUpdated={(nextSnap, msg) => {
+                  setSnapshot(nextSnap);
+                  if (msg) setToast(msg);
+                }}
+                onLaunchExamStage={(examPaperId) => {
+                  setPreselectedExamId(examPaperId);
+                  setActiveTab("mocks");
+                }}
+              />
+            )}
+
             {activeTab === "focus" && (
               <FocusStudio
                 key={snapshot.mission?.resourceId ?? "none"}
@@ -257,25 +275,33 @@ export default function StudioShell() {
             {activeTab === "workbook" && (
               <AdaptiveWorkbook
                 weakAreas={snapshot.weakAreas}
+                unlockedLevels={snapshot.pathway.unlockedLevels}
+                currentLevel={snapshot.pathway.currentLevel}
                 onProgressUpdated={handleProgressUpdated}
               />
             )}
 
             {activeTab === "speaking" && (
-              <SpeakingPartner onProgressUpdated={handleProgressUpdated} />
+              <SpeakingPartner
+                unlockedLevels={snapshot.pathway.unlockedLevels}
+                onProgressUpdated={handleProgressUpdated}
+              />
             )}
 
             {activeTab === "mocks" && (
               <MockTestsAnalytics
                 mockTests={snapshot.mockTests}
                 skillTrends={snapshot.skillTrends}
+                unlockedLevels={snapshot.pathway.unlockedLevels}
+                preselectedExamId={preselectedExamId}
+                onClearPreselectedExam={() => setPreselectedExamId(null)}
                 onSnapshotUpdated={(nextSnap) => {
                   setSnapshot(nextSnap);
                   const unlocked = nextSnap.newlyUnlockedMilestones;
                   setToast(
                     unlocked && unlocked.length > 0
                       ? `DELF exam saved · Unlocked CEFR milestone: ${unlocked[0]}`
-                      : "DELF exam saved — analytics & weak areas updated."
+                      : "DELF exam saved — Line Graph & Pathway updated automatically."
                   );
                 }}
               />

@@ -13,6 +13,7 @@ import {
   SEED_RESOURCES,
 } from "./seed-data";
 import { DELF_EXAM_PAPERS, gradeFullDelfExam } from "./delf-exams";
+import { computePathwayState } from "./pathway-stages";
 import { evaluateSpeakingResponse } from "./speaking-evaluator";
 import {
   buildStudioSnapshot,
@@ -72,19 +73,28 @@ test("Auto CEFR Pathway checks off milestones from sessions, quiz scores, and DE
   assert.ok(newlyUnlockedTitles.length >= 4);
 });
 
-test("Adaptive Workbook interleaves MCQ and Typing questions and grades accents gracefully", () => {
-  const set = selectAdaptivePracticeSet({
+test("Adaptive Workbook interleaves MCQ and Typing questions and strictly respects unlockedLevels", () => {
+  const a2OnlySet = selectAdaptivePracticeSet({
     weakAreas: ["Writing", "Listening"],
+    allowedLevels: ["A2"],
     limit: 6,
   });
 
-  assert.equal(set.length, 6);
-  assert.ok(set.some((q) => q.type === "mcq"));
-  assert.ok(set.some((q) => q.type === "typing"));
+  assert.equal(a2OnlySet.length, 6);
+  assert.ok(a2OnlySet.every((q) => q.level === "A2"));
+  assert.ok(a2OnlySet.some((q) => q.type === "mcq"));
+  assert.ok(a2OnlySet.some((q) => q.type === "typing"));
 
-  const typingQ = PRACTICE_QUESTION_BANK.find(
-    (q) => q.id === "q-write-connector-typing"
-  )!;
+  const b1ReadingSet = selectAdaptivePracticeSet({
+    weakAreas: ["Reading"],
+    allowedLevels: ["A2", "B1"],
+    focusSkill: "Reading",
+    limit: 6,
+  });
+  assert.ok(b1ReadingSet.length > 0);
+  assert.ok(b1ReadingSet.every((q) => q.level !== "B2"));
+
+  const typingQ = PRACTICE_QUESTION_BANK.find((q) => q.id === "b2-w1")!;
   const exact = gradePracticeAnswer(typingQ, "néanmoins");
   assert.equal(exact.correct, true);
   assert.equal(exact.scorePercent, 100);
@@ -92,6 +102,56 @@ test("Adaptive Workbook interleaves MCQ and Typing questions and grades accents 
   const wrong = gradePracticeAnswer(typingQ, "bonjour");
   assert.equal(wrong.correct, false);
   assert.equal(wrong.scorePercent, 0);
+});
+
+test("Pathway enforces strict Duolingo-style sequential stage and chapter locks", () => {
+  // Fresh learner: only Stage 1 (A2) is unlocked; Stage 2, B1, and B2 are strictly locked
+  const initial = computePathwayState({
+    sessions: buildSeedDailySessions(),
+    mockTests: buildSeedMockTests(),
+  });
+  assert.deepEqual(initial.unlockedLevels, ["A2"]);
+  assert.equal(initial.stages[0].status, "current");
+  assert.equal(initial.stages[1].status, "locked");
+  assert.equal(
+    initial.stages.find((s) => s.id === "stage-b1-1")?.status,
+    "locked"
+  );
+  assert.equal(
+    initial.stages.find((s) => s.id === "stage-b2-1")?.status,
+    "locked"
+  );
+
+  // Passing A2 stages 1, 2, 3 (>= 75%) unlocks B1 Stage 4 while keeping B2 locked
+  const afterA2 = computePathwayState({
+    sessions: [
+      ...buildSeedDailySessions(),
+      ...["stage-a2-1", "stage-a2-2", "stage-a2-3"].map((id) => ({
+        id: `sess-${id}`,
+        languageId: "fr",
+        resourceId: id,
+        resourceTitle: id,
+        track: "Core Track" as const,
+        skill: "Grammar" as const,
+        level: "A2" as const,
+        durationMin: 10,
+        date: "2026-12-29",
+        completedAt: "2026-12-29T12:00:00.000Z",
+        quizScore: 85,
+      })),
+    ],
+    mockTests: buildSeedMockTests(),
+  });
+  assert.deepEqual(afterA2.unlockedLevels, ["A2", "B1"]);
+  assert.equal(afterA2.currentLevel, "B1");
+  assert.equal(
+    afterA2.stages.find((s) => s.id === "stage-b1-1")?.status,
+    "current"
+  );
+  assert.equal(
+    afterA2.stages.find((s) => s.id === "stage-b2-1")?.status,
+    "locked"
+  );
 });
 
 test("AI Speaking Partner scores all 4 DELF criteria and returns phrasing upgrades", () => {

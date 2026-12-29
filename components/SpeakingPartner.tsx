@@ -3,15 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  Lock,
   Mic,
   MicOff,
   Send,
   Sparkles,
   Volume2,
 } from "lucide-react";
-import type { SpeakingEvaluation, SpeakingPrompt } from "@/lib/types";
+import type { CefrLevel, SpeakingEvaluation, SpeakingPrompt } from "@/lib/types";
 
 interface SpeakingPartnerProps {
+  unlockedLevels: CefrLevel[];
   onProgressUpdated: (unlockedMilestones: string[]) => Promise<void>;
 }
 
@@ -41,9 +43,10 @@ interface SpeechRecognitionInstanceLike {
 type SpeechRecognitionCtor = new () => SpeechRecognitionInstanceLike;
 
 const SAMPLE_RESPONSE =
-  "À mon avis, le télétravail est très bien mais il peut aussi créer de l'isolement. D'une part, on gagne beaucoup de temps sans transport ; cependant, il faut que l'entreprise maintienne un lien humain régulier pour garder un bon équilibre.";
+  "D'abord, j'aime beaucoup pratiquer le français chaque matin pendant vingt minutes parce que je suis plus concentrée. Ensuite, j'écoute un podcast et je note de nouveaux mots dans mon carnet.";
 
 export default function SpeakingPartner({
+  unlockedLevels,
   onProgressUpdated,
 }: SpeakingPartnerProps) {
   const [prompts, setPrompts] = useState<SpeakingPrompt[]>([]);
@@ -64,9 +67,12 @@ export default function SpeakingPartner({
       const res = await fetch("/api/speaking", { cache: "no-store" });
       const data = await res.json();
       if (active && res.ok && Array.isArray(data.prompts)) {
-        setPrompts(data.prompts);
-        if (data.prompts[0]) {
-          setSelectedPromptId(data.prompts[0].id);
+        const list = data.prompts as SpeakingPrompt[];
+        setPrompts(list);
+        const firstUnlocked =
+          list.find((p) => unlockedLevels.includes(p.level)) ?? list[0];
+        if (firstUnlocked) {
+          setSelectedPromptId(firstUnlocked.id);
         }
       }
     }
@@ -75,10 +81,13 @@ export default function SpeakingPartner({
       active = false;
       recognitionRef.current?.stop();
     };
-  }, []);
+  }, [unlockedLevels]);
 
   const currentPrompt =
-    prompts.find((p) => p.id === selectedPromptId) ?? prompts[0] ?? null;
+    prompts.find((p) => p.id === selectedPromptId) ??
+    prompts.find((p) => unlockedLevels.includes(p.level)) ??
+    prompts[0] ??
+    null;
 
   function toggleRecording() {
     setSpeechNotice(null);
@@ -97,7 +106,7 @@ export default function SpeakingPartner({
 
     if (!SpeechRec) {
       setSpeechNotice(
-        "Voice recognition is not supported in this browser — type your French response below for full DELF B1/B2 grading."
+        "Voice recognition is not supported in this browser — type your French response below for full DELF grading."
       );
       return;
     }
@@ -171,39 +180,50 @@ export default function SpeakingPartner({
       <div>
         <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] mb-1">
           <Volume2 className="w-3.5 h-3.5" />
-          <span>DELF B1 / B2 Oral Coach</span>
+          <span>DELF Oral Coach · Unlocked: {unlockedLevels.join(" → ")}</span>
         </div>
         <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
           AI Speaking Partner
         </h1>
         <p className="text-xs text-[#F5EFF2]/60 mt-1">
-          Speak in French (fr-FR mic) or type your monologue for DELF evaluation across Fluency, Grammar, Vocabulary, and Delivery.
+          Speak in French (fr-FR mic) or type your monologue for DELF evaluation across Fluency, Grammar, Vocabulary, and Delivery. Higher-level prompts unlock as you progress on the Pathway.
         </p>
       </div>
 
       {/* Prompt Selector */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
         {prompts.map((prompt) => {
+          const isUnlocked = unlockedLevels.includes(prompt.level);
           const isSelected = prompt.id === currentPrompt?.id;
           return (
             <button
               key={prompt.id}
               type="button"
+              disabled={!isUnlocked}
               onClick={() => {
                 setSelectedPromptId(prompt.id);
                 setEvaluation(null);
               }}
-              className={`text-left rounded-xl p-4 border transition-all cursor-pointer ${
-                isSelected
-                  ? "bg-[#241B2F] border-[#E091A6]/50"
-                  : "bg-[#1E1726]/80 border-[#F5EFF2]/8 hover:border-[#A882DD]/35"
+              className={`text-left rounded-xl p-4 border transition-all ${
+                !isUnlocked
+                  ? "bg-[#181220]/70 border-[#F5EFF2]/8 opacity-55 cursor-not-allowed"
+                  : isSelected
+                    ? "bg-[#241B2F] border-[#E091A6]/50 cursor-pointer"
+                    : "bg-[#1E1726]/80 border-[#F5EFF2]/8 hover:border-[#A882DD]/35 cursor-pointer"
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#E091A6]">
                   DELF {prompt.level}
                 </span>
-                <span className="text-[10px] text-[#A882DD]">Oral</span>
+                {isUnlocked ? (
+                  <span className="text-[10px] text-[#A882DD]">Oral</span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-[#F5EFF2]/45">
+                    <Lock className="w-2.5 h-2.5" />
+                    Locked
+                  </span>
+                )}
               </div>
               <p className="font-editorial text-sm font-semibold text-[#F5EFF2] leading-snug">
                 {prompt.title}

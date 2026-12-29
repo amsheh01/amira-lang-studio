@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   GraduationCap,
+  Lock,
   PlayCircle,
   Sparkles,
 } from "lucide-react";
@@ -25,6 +26,9 @@ import type {
 interface MockTestsAnalyticsProps {
   mockTests: MockTestDoc[];
   skillTrends: SkillTrend[];
+  unlockedLevels: CefrLevel[];
+  preselectedExamId?: string | null;
+  onClearPreselectedExam?: () => void;
   onSnapshotUpdated: (snapshot: StudioSnapshot) => void;
 }
 
@@ -42,13 +46,24 @@ const SKILL_COLORS: Record<DelfSkillKey, string> = {
 export default function MockTestsAnalytics({
   mockTests,
   skillTrends,
+  unlockedLevels,
+  preselectedExamId,
+  onClearPreselectedExam,
   onSnapshotUpdated,
 }: MockTestsAnalyticsProps) {
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("overview");
   const [overviewMode, setOverviewMode] = useState<OverviewChartMode>("total");
   const [examFilter, setExamFilter] = useState<ExamLevelFilter>("ALL");
-  const [activeExamId, setActiveExamId] = useState<string | null>(null);
+  const [manualActiveExamId, setManualActiveExamId] = useState<string | null>(
+    null
+  );
   const [exams, setExams] = useState<SafeDelfExam[]>([]);
+
+  const activeExamId = manualActiveExamId ?? preselectedExamId ?? null;
+  const closeExamRunner = () => {
+    setManualActiveExamId(null);
+    onClearPreselectedExam?.();
+  };
 
   useEffect(() => {
     let active = true;
@@ -102,6 +117,9 @@ export default function MockTestsAnalytics({
       ? exams
       : exams.filter((ex) => ex.level === examFilter);
 
+  const firstUnlockedExam =
+    exams.find((ex) => unlockedLevels.includes(ex.level)) ?? exams[0];
+
   function latestResultForExam(exam: SafeDelfExam): MockTestDoc | null {
     return (
       mockTests.find(
@@ -137,13 +155,13 @@ export default function MockTestsAnalytics({
         <div>
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E091A6] mb-1">
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>On-Site DELF Exam Hall &amp; Line Graph</span>
+            <span>On-Site DELF Exam Hall · Unlocked: {unlockedLevels.join(" → ")}</span>
           </div>
           <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#F5EFF2]">
             Mock Tests Analytics
           </h1>
           <p className="text-xs text-[#F5EFF2]/60 mt-1">
-            Take complete DELF A2 / B1 / B2 exams directly inside the studio — scores grade, save to Firestore, and plot on your Line Graph automatically.
+            Take complete DELF exams for your unlocked Pathway levels directly inside the studio — scores grade, save to Firestore, and plot on your Line Graph automatically.
           </p>
         </div>
 
@@ -151,12 +169,14 @@ export default function MockTestsAnalytics({
           id="take-full-delf-exam-btn"
           type="button"
           onClick={() =>
-            setActiveExamId((prev) => (prev ? null : (exams[0]?.id ?? null)))
+            activeExamId
+              ? closeExamRunner()
+              : setManualActiveExamId(firstUnlockedExam?.id ?? null)
           }
           className="h-10 px-4 rounded-xl bg-[#E091A6] hover:bg-[#E79FB2] text-[#14101A] font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
         >
           <PlayCircle className="w-4 h-4" />
-          <span>{activeExamId ? "Close Exam Hall" : "Start Next DELF Exam"}</span>
+          <span>{activeExamId ? "Close Exam Hall" : "Start Unlocked Exam"}</span>
         </button>
       </div>
 
@@ -164,9 +184,9 @@ export default function MockTestsAnalytics({
       {activeExamId && exams.length > 0 && (
         <DelfExamRunner
           key={activeExamId}
-          exams={exams}
+          exams={exams.filter((ex) => unlockedLevels.includes(ex.level))}
           initialExamId={activeExamId}
-          onClose={() => setActiveExamId(null)}
+          onClose={closeExamRunner}
           onExamGraded={(nextSnap) => onSnapshotUpdated(nextSnap)}
         />
       )}
@@ -334,7 +354,7 @@ export default function MockTestsAnalytics({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {(["ALL", "B1", "B2", "A2"] as const).map((lvl) => (
+            {(["ALL", "A2", "B1", "B2"] as const).map((lvl) => (
               <button
                 key={lvl}
                 type="button"
@@ -353,15 +373,18 @@ export default function MockTestsAnalytics({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredExams.map((exam) => {
+            const isUnlocked = unlockedLevels.includes(exam.level);
             const pastAttempt = latestResultForExam(exam);
             const isOpen = activeExamId === exam.id;
             return (
               <div
                 key={exam.id}
                 className={`rounded-2xl p-5 border transition-colors flex flex-col justify-between gap-4 ${
-                  isOpen
-                    ? "bg-[#261D32] border-[#E091A6]/55"
-                    : "bg-[#1E1726] border-[#F5EFF2]/10 hover:border-[#E091A6]/35"
+                  !isUnlocked
+                    ? "bg-[#181220]/75 border-[#F5EFF2]/8 opacity-65"
+                    : isOpen
+                      ? "bg-[#261D32] border-[#E091A6]/55"
+                      : "bg-[#1E1726] border-[#F5EFF2]/10 hover:border-[#E091A6]/35"
                 }`}
               >
                 <div className="space-y-1.5">
@@ -370,7 +393,12 @@ export default function MockTestsAnalytics({
                       DELF {exam.level}
                     </span>
 
-                    {pastAttempt ? (
+                    {!isUnlocked ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A882DD]">
+                        <Lock className="w-3 h-3" />
+                        Unlock {exam.level} on Pathway
+                      </span>
+                    ) : pastAttempt ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E091A6]">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Taken · {pastAttempt.totalScore}/100
@@ -395,18 +423,25 @@ export default function MockTestsAnalytics({
                   <span className="text-[11px] text-[#F5EFF2]/45">
                     Listening · Reading · Writing · Speaking
                   </span>
-                  <button
-                    id={`start-exam-${exam.id}`}
-                    type="button"
-                    onClick={() => {
-                      setActiveExamId(exam.id);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                    className="h-9 px-4 rounded-xl bg-[#E091A6]/18 hover:bg-[#E091A6] text-[#E091A6] hover:text-[#14101A] border border-[#E091A6]/35 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                  >
-                    <PlayCircle className="w-3.5 h-3.5" />
-                    <span>{pastAttempt ? "Retake Exam" : "Start Exam"}</span>
-                  </button>
+                  {isUnlocked ? (
+                    <button
+                      id={`start-exam-${exam.id}`}
+                      type="button"
+                      onClick={() => {
+                        setManualActiveExamId(exam.id);
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="h-9 px-4 rounded-xl bg-[#E091A6]/18 hover:bg-[#E091A6] text-[#E091A6] hover:text-[#14101A] border border-[#E091A6]/35 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    >
+                      <PlayCircle className="w-3.5 h-3.5" />
+                      <span>{pastAttempt ? "Retake Exam" : "Start Exam"}</span>
+                    </button>
+                  ) : (
+                    <span className="h-9 px-3.5 rounded-xl bg-[#14101A] border border-[#F5EFF2]/10 text-[11px] font-medium text-[#F5EFF2]/40 inline-flex items-center gap-1.5 shrink-0">
+                      <Lock className="w-3 h-3" />
+                      Locked
+                    </span>
+                  )}
                 </div>
               </div>
             );

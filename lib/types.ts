@@ -141,6 +141,8 @@ export interface SkillTrend {
   history: Array<{ date: string; testName: string; level: CefrLevel; score: number }>;
 }
 
+import type { PathwayState } from "./pathway-stages";
+
 export interface StudioSnapshot {
   storageMode: "firestore" | "preview";
   date: string;
@@ -158,6 +160,7 @@ export interface StudioSnapshot {
   mockTests: MockTestDoc[];
   skillTrends: SkillTrend[];
   milestones: PathwayMilestoneDoc[];
+  pathway: PathwayState;
   newlyUnlockedMilestones?: string[];
 }
 

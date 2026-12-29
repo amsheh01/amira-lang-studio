@@ -8,6 +8,17 @@ import type {
 
 export const SPEAKING_PROMPTS: SpeakingPrompt[] = [
   {
+    id: "delf-a2-daily-routine",
+    level: "A2",
+    category: "DELF A2 · Monologue suivi",
+    title: "Votre journée idéale pour apprendre le français",
+    promptFr:
+      "Décrivez votre routine quotidienne et expliquez comment vous organisez votre temps pour pratiquer le français. Parlez des activités que vous préférez.",
+    promptEn:
+      "Describe your daily routine and explain how you organize your time to practice French, highlighting your favorite activities.",
+    targetExpressions: ["D'abord", "Ensuite", "Parce que", "J'aime beaucoup"],
+  },
+  {
     id: "delf-b1-remote-work",
     level: "B1",
     category: "DELF B1 · Expression d'un point de vue",

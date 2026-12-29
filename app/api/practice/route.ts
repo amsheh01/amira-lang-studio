@@ -4,6 +4,7 @@ import {
   persistMilestoneUpdates,
   saveDailySession,
 } from "@/lib/db";
+import { computePathwayState } from "@/lib/pathway-stages";
 import {
   gradePracticeAnswer,
   PRACTICE_QUESTION_BANK,
@@ -14,7 +15,7 @@ import {
   getTodayIso,
   sortMockTestsDesc,
 } from "@/lib/studio-engine";
-import type { Skill } from "@/lib/types";
+import type { CefrLevel, Skill } from "@/lib/types";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -22,14 +23,23 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const languageId = searchParams.get("lang") || "fr";
   const skillParam = (searchParams.get("skill") || "all") as Skill | "all";
+  const levelParam = (searchParams.get("level") || "unlocked") as
+    | CefrLevel
+    | "unlocked";
 
   try {
     const raw = await fetchStudioData(languageId);
+    const pathway = computePathwayState({
+      sessions: raw.dailySessions,
+      mockTests: raw.mockTests,
+    });
     const latestMock = sortMockTestsDesc(raw.mockTests)[0] ?? null;
     const weakAreas: Skill[] = latestMock?.weakAreas ?? ["Writing", "Listening"];
 
     const questions = selectAdaptivePracticeSet({
       weakAreas,
+      allowedLevels: pathway.unlockedLevels,
+      focusLevel: levelParam,
       focusSkill: skillParam,
       limit: 6,
     });
@@ -47,7 +57,12 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json(
-      { weakAreas, questions: safeQuestions },
+      {
+        weakAreas,
+        unlockedLevels: pathway.unlockedLevels,
+        currentLevel: pathway.currentLevel,
+        questions: safeQuestions,
+      },
       { status: 200, headers: NO_STORE }
     );
   } catch (error) {
@@ -101,7 +116,7 @@ export async function POST(request: NextRequest) {
       await saveDailySession({
         languageId,
         resourceId: `practice-${question.skill.toLowerCase()}`,
-        resourceTitle: `Adaptive Workbook — ${question.topic}`,
+        resourceTitle: `Adaptive Workbook (${question.level}) — ${question.topic}`,
         track: "Skill Support",
         skill: question.skill,
         level: question.level,

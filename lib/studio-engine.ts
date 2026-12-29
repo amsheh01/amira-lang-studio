@@ -1,3 +1,4 @@
+import { computePathwayState } from "./pathway-stages";
 import {
   DELF_SKILLS,
   SKILLS,
@@ -265,6 +266,7 @@ export function selectStudioDailyMission(params: {
   resources: ResourceDoc[];
   sessions: DailySessionDoc[];
   mockTests: MockTestDoc[];
+  unlockedLevels?: CefrLevel[];
 }): {
   mission: DailyMission | null;
   recentSkills: Skill[];
@@ -290,13 +292,26 @@ export function selectStudioDailyMission(params: {
     }
   });
 
-  const currentLvl = params.activeLanguage.currentLevel ?? "A2";
-  const currentOrd = LEVEL_ORDER[currentLvl];
-  const eligibleResources = params.resources.filter((res) => {
-    if (res.status === "completed") return false;
-    const resOrd = LEVEL_ORDER[res.level];
-    return resOrd >= currentOrd && resOrd <= Math.min(2, currentOrd + 1);
-  });
+  const unlockedSet = new Set<CefrLevel>(
+    params.unlockedLevels && params.unlockedLevels.length > 0
+      ? params.unlockedLevels
+      : ["A2", "B1"]
+  );
+  const currentLvl =
+    params.unlockedLevels && params.unlockedLevels.length > 0
+      ? params.unlockedLevels[params.unlockedLevels.length - 1]
+      : (params.activeLanguage.currentLevel ?? "A2");
+
+  // Strictly block any resource above the user's unlocked CEFR cap (never show B2 while B2 is locked).
+  // When only A2 is unlocked, allow A2 resources first (falling back to B1 bridge books only if needed, never B2).
+  let eligibleResources = params.resources.filter(
+    (res) => res.status !== "completed" && unlockedSet.has(res.level)
+  );
+  if (eligibleResources.length < 2 && !unlockedSet.has("B2")) {
+    eligibleResources = params.resources.filter(
+      (res) => res.status !== "completed" && res.level !== "B2"
+    );
+  }
 
   if (eligibleResources.length === 0) {
     return { mission: null, recentSkills, weakAreas };
@@ -359,13 +374,15 @@ export function selectStudioDailyMission(params: {
     const bWasLast = b.id === lastResourceId ? 1 : 0;
     if (aWasLast !== bWasLast) return aWasLast - bWasLast;
 
-    // Prefer in-progress items for continuity
+    const aExactLevel = a.level === currentLvl ? 0 : 1;
+    const bExactLevel = b.level === currentLvl ? 0 : 1;
+    if (aExactLevel !== bExactLevel) return aExactLevel - bExactLevel;
+
     const aInProg = a.status === "in_progress" ? 0 : 1;
     const bInProg = b.status === "in_progress" ? 0 : 1;
     if (aInProg !== bInProg) return aInProg - bInProg;
 
     if (isWeakAreaPriority) {
-      // Favor Exam Prep / Authentic Media / Skill Support for targeted DELF weak areas
       const aExam = a.track === "Exam Prep" || a.track === "Authentic Media" ? 0 : 1;
       const bExam = b.track === "Exam Prep" || b.track === "Authentic Media" ? 0 : 1;
       if (aExam !== bExam) return aExam - bExam;
@@ -382,9 +399,9 @@ export function selectStudioDailyMission(params: {
       ? `Targeted ${targetSkill} from weak areas in ${latestMock.testName}, rotating smoothly off ${lastSkill}.`
       : `Targeted ${targetSkill} from weak areas in ${latestMock.testName}.`;
   } else if (recentSkills.length > 0) {
-    reason = `Auto-rotated to ${targetSkill} (${chosen.track}) to keep all six DELF competencies balanced.`;
+    reason = `Auto-rotated to ${targetSkill} (${chosen.track}) within your unlocked ${currentLvl} pathway.`;
   } else {
-    reason = `Selected ${chosen.track} focus on ${targetSkill} to accelerate your ${currentLvl} → ${params.activeLanguage.targetLevel ?? "B2"} track.`;
+    reason = `Selected ${chosen.track} focus on ${targetSkill} for your ${currentLvl} stage.`;
   }
 
   return {
@@ -420,11 +437,21 @@ export function buildStudioSnapshot(params: {
   milestoneUpdates: Array<{ id: string; completed: boolean; completedAt: string | null }>;
 } {
   const todayIso = params.todayIso ?? getTodayIso();
-  const activeLanguage =
+  const baseActiveLang =
     params.languages.find((l) => l.status === "active") ?? params.languages[0];
 
   const orderedSessions = sortSessionsDesc(params.dailySessions);
   const orderedMocks = sortMockTestsDesc(params.mockTests);
+
+  const pathway = computePathwayState({
+    sessions: orderedSessions,
+    mockTests: orderedMocks,
+  });
+
+  const activeLanguage: LanguageDoc = {
+    ...baseActiveLang,
+    currentLevel: pathway.currentLevel,
+  };
 
   const { milestones, changedUpdates, newlyUnlockedTitles } =
     evaluatePathwayMilestones({
@@ -438,6 +465,7 @@ export function buildStudioSnapshot(params: {
     resources: params.resources,
     sessions: orderedSessions,
     mockTests: orderedMocks,
+    unlockedLevels: pathway.unlockedLevels,
   });
 
   const quizValues = orderedSessions
@@ -451,7 +479,9 @@ export function buildStudioSnapshot(params: {
   const snapshot: StudioSnapshot = {
     storageMode: params.storageMode,
     date: todayIso,
-    languages: params.languages,
+    languages: params.languages.map((l) =>
+      l.id === activeLanguage.id ? activeLanguage : l
+    ),
     activeLanguage,
     mission,
     resources: params.resources,
@@ -465,6 +495,7 @@ export function buildStudioSnapshot(params: {
     mockTests: orderedMocks,
     skillTrends: computeSkillTrends(orderedMocks),
     milestones,
+    pathway,
     newlyUnlockedMilestones:
       newlyUnlockedTitles.length > 0 ? newlyUnlockedTitles : undefined,
   };
