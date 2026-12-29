@@ -34,6 +34,7 @@ interface AdaptiveWorkbookProps {
   weakAreas: Skill[];
   unlockedLevels: CefrLevel[];
   currentLevel: CefrLevel;
+  onOpenSpeakingStudio?: () => void;
   onProgressUpdated: (unlockedMilestones: string[]) => Promise<void>;
 }
 
@@ -41,18 +42,18 @@ const FRENCH_ACCENTS = ["é", "è", "ê", "à", "ç", "ù", "ô", "î", "œ"];
 const ALL_LEVELS: CefrLevel[] = ["A2", "B1", "B2"];
 const SKILL_FILTERS: Array<Skill | "all"> = [
   "all",
-  "Writing",
-  "Listening",
   "Grammar",
   "Vocabulary",
   "Reading",
-  "Speaking",
+  "Writing",
+  "Listening",
 ];
 
 export default function AdaptiveWorkbook({
   weakAreas,
   unlockedLevels,
   currentLevel,
+  onOpenSpeakingStudio,
   onProgressUpdated,
 }: AdaptiveWorkbookProps) {
   const [skillFilter, setSkillFilter] = useState<Skill | "all">("all");
@@ -250,7 +251,7 @@ export default function AdaptiveWorkbook({
         })}
       </div>
 
-      {/* Skill Filter Strip */}
+      {/* Skill Filter Strip (Speaking uses Live AI Voice Studio instead of MCQ) */}
       <div className="flex flex-wrap items-center gap-2">
         {SKILL_FILTERS.map((sk) => {
           const isSelected = skillFilter === sk;
@@ -276,6 +277,17 @@ export default function AdaptiveWorkbook({
             </button>
           );
         })}
+
+        {onOpenSpeakingStudio && (
+          <button
+            type="button"
+            onClick={onOpenSpeakingStudio}
+            className="px-3 py-1.5 rounded-full text-xs font-medium bg-[#271F32] hover:bg-[#332744] text-[#E091A6] border border-[#E091A6]/35 inline-flex items-center gap-1 transition-colors cursor-pointer"
+          >
+            <span>Speaking → Live AI Voice</span>
+            <ArrowRight className="w-3 h-3" />
+          </button>
+        )}
       </div>
 
       {/* Active Question Card */}

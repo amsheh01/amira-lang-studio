@@ -277,6 +277,7 @@ export default function StudioShell() {
                 weakAreas={snapshot.weakAreas}
                 unlockedLevels={snapshot.pathway.unlockedLevels}
                 currentLevel={snapshot.pathway.currentLevel}
+                onOpenSpeakingStudio={() => setActiveTab("speaking")}
                 onProgressUpdated={handleProgressUpdated}
               />
             )}

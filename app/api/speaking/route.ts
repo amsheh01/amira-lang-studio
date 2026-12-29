@@ -6,7 +6,9 @@ import {
 } from "@/lib/db";
 import {
   evaluateSpeakingResponse,
+  runConversationalTutorTurn,
   SPEAKING_PROMPTS,
+  type ConversationTurn,
 } from "@/lib/speaking-evaluator";
 import { buildStudioSnapshot, getTodayIso } from "@/lib/studio-engine";
 
@@ -14,36 +16,33 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function GET() {
   return NextResponse.json(
-    { prompts: SPEAKING_PROMPTS },
+    {
+      prompts: SPEAKING_PROMPTS,
+      geminiAudioEnabled: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    },
     { status: 200, headers: NO_STORE }
   );
 }
 
-interface SpeakingSubmitPayload {
+interface SpeakingPayload {
+  action?: "turn" | "finish";
   promptId: string;
   transcript: string;
+  history?: ConversationTurn[];
+  audioBase64?: string | null;
+  audioMimeType?: string | null;
+  speechConfidence?: number | null;
   inputMode?: "mic" | "text";
   languageId?: string;
   logSession?: boolean;
 }
 
 export async function POST(request: NextRequest) {
-  let body: Partial<SpeakingSubmitPayload>;
+  let body: Partial<SpeakingPayload>;
   try {
-    body = (await request.json()) as Partial<SpeakingSubmitPayload>;
+    body = (await request.json()) as Partial<SpeakingPayload>;
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
-  }
-
-  const transcript = body.transcript?.trim() ?? "";
-  if (transcript.length < 12) {
-    return NextResponse.json(
-      {
-        error:
-          "Please record or type at least a short French sentence (12+ characters) for DELF evaluation.",
-      },
-      { status: 400 }
-    );
   }
 
   const promptId = body.promptId?.trim() || SPEAKING_PROMPTS[0].id;
@@ -51,10 +50,61 @@ export async function POST(request: NextRequest) {
   const prompt =
     SPEAKING_PROMPTS.find((p) => p.id === promptId) ?? SPEAKING_PROMPTS[0];
 
+  // --- LIVE CONVERSATIONAL TURN ---
+  if (body.action === "turn") {
+    const userText = body.transcript?.trim() ?? "";
+    if (userText.length < 2 && !body.audioBase64) {
+      return NextResponse.json(
+        { error: "Speak or type a French reply first." },
+        { status: 400 }
+      );
+    }
+
+    try {
+      const turnFeedback = await runConversationalTutorTurn({
+        promptId: prompt.id,
+        history: Array.isArray(body.history) ? body.history : [],
+        userTranscript: userText || "(Voice audio clip)",
+        audioBase64: body.audioBase64 ?? null,
+        audioMimeType: body.audioMimeType ?? null,
+        speechConfidence:
+          typeof body.speechConfidence === "number"
+            ? body.speechConfidence
+            : null,
+      });
+
+      return NextResponse.json(turnFeedback, {
+        status: 200,
+        headers: NO_STORE,
+      });
+    } catch (error) {
+      console.error("[POST /api/speaking turn] Failed:", error);
+      return NextResponse.json(
+        { error: "Failed to process conversation turn." },
+        { status: 500, headers: NO_STORE }
+      );
+    }
+  }
+
+  // --- FINISH CONVERSATION & FULL DELF REPORT ---
+  const transcript = body.transcript?.trim() ?? "";
+  if (transcript.length < 10) {
+    return NextResponse.json(
+      {
+        error:
+          "Record or type at least one French sentence before generating your full DELF speaking report.",
+      },
+      { status: 400 }
+    );
+  }
+
   const evaluation = evaluateSpeakingResponse({
-    promptId,
+    promptId: prompt.id,
     transcript,
-    inputMode: body.inputMode ?? "text",
+    inputMode: body.inputMode ?? "mic",
+    speechConfidence:
+      typeof body.speechConfidence === "number" ? body.speechConfidence : null,
+    usedLiveAudioAI: Boolean(process.env.GEMINI_API_KEY?.trim()),
   });
 
   let sessionLogged = false;
@@ -76,7 +126,7 @@ export async function POST(request: NextRequest) {
         date: getTodayIso(now),
         completedAt: now.toISOString(),
         quizScore: quizEquivalent,
-        notes: `DELF Speaking evaluation: ${evaluation.overallScore}/25 (${evaluation.levelEstimate}).`,
+        notes: `Live French conversation: ${evaluation.overallScore}/25 · Accent ${evaluation.accentScore}/25 · Naturalness ${evaluation.naturalnessScore}/25.`,
       });
       sessionLogged = true;
 
@@ -105,9 +155,9 @@ export async function POST(request: NextRequest) {
       { status: 200, headers: NO_STORE }
     );
   } catch (error) {
-    console.error("[POST /api/speaking] Failed:", error);
+    console.error("[POST /api/speaking finish] Failed:", error);
     return NextResponse.json(
-      { error: "Failed to evaluate speaking response." },
+      { error: "Failed to evaluate speaking conversation." },
       { status: 500, headers: NO_STORE }
     );
   }
