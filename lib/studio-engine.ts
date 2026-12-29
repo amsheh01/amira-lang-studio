@@ -1,0 +1,473 @@
+import {
+  DELF_SKILLS,
+  SKILLS,
+  type CefrLevel,
+  type DailyMission,
+  type DailySessionDoc,
+  type DelfScores,
+  type DelfSkillKey,
+  type LanguageDoc,
+  type MockTestDoc,
+  type PathwayMilestoneDoc,
+  type ResourceDoc,
+  type Skill,
+  type SkillTrend,
+  type StudioSnapshot,
+} from "./types";
+
+const LEVEL_ORDER: Record<CefrLevel, number> = {
+  A2: 0,
+  B1: 1,
+  B2: 2,
+};
+
+const DELF_SKILL_META: Record<
+  DelfSkillKey,
+  { label: string; frenchLabel: string; skill: Skill }
+> = {
+  listening: {
+    label: "Listening",
+    frenchLabel: "Compréhension de l'oral",
+    skill: "Listening",
+  },
+  reading: {
+    label: "Reading",
+    frenchLabel: "Compréhension des écrits",
+    skill: "Reading",
+  },
+  writing: {
+    label: "Writing",
+    frenchLabel: "Production écrite",
+    skill: "Writing",
+  },
+  speaking: {
+    label: "Speaking",
+    frenchLabel: "Production orale",
+    skill: "Speaking",
+  },
+};
+
+export function getTodayIso(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+function addDaysIso(isoDate: string, delta: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function sortSessionsDesc(sessions: DailySessionDoc[]): DailySessionDoc[] {
+  return [...sessions].sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return b.completedAt.localeCompare(a.completedAt);
+  });
+}
+
+export function sortMockTestsDesc(tests: MockTestDoc[]): MockTestDoc[] {
+  return [...tests].sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
+export function calculateStreak(
+  sessions: DailySessionDoc[],
+  todayIso: string
+): number {
+  const days = new Set(sessions.map((s) => s.date.slice(0, 10)).filter(Boolean));
+  if (days.size === 0) return 0;
+
+  let cursor = days.has(todayIso) ? todayIso : addDaysIso(todayIso, -1);
+  if (!days.has(cursor)) return 0;
+
+  let streak = 0;
+  while (days.has(cursor)) {
+    streak += 1;
+    cursor = addDaysIso(cursor, -1);
+  }
+  return streak;
+}
+
+export function deriveWeakAreasFromScores(scores: DelfScores): Skill[] {
+  const entries = (Object.keys(scores) as DelfSkillKey[]).map((key) => ({
+    key,
+    score: scores[key],
+    skill: DELF_SKILL_META[key].skill,
+  }));
+
+  entries.sort((a, b) => a.score - b.score);
+
+  const weak = entries.filter((e) => e.score < 16).map((e) => e.skill);
+  if (weak.length > 0) {
+    return weak.slice(0, 2);
+  }
+  // Always return the 2 lowest skills for targeted improvement
+  return entries.slice(0, 2).map((e) => e.skill);
+}
+
+export function computeSkillTrends(mockTests: MockTestDoc[]): SkillTrend[] {
+  const ascending = [...sortMockTestsDesc(mockTests)].reverse();
+
+  return DELF_SKILLS.map((skillKey) => {
+    const meta = DELF_SKILL_META[skillKey];
+    const history = ascending.map((test) => ({
+      date: test.date,
+      testName: test.testName,
+      level: test.level,
+      score: test.scores[skillKey],
+    }));
+
+    const latest = history.length > 0 ? history[history.length - 1].score : null;
+    const previous = history.length > 1 ? history[history.length - 2].score : null;
+    const delta =
+      latest !== null && previous !== null
+        ? Number((latest - previous).toFixed(1))
+        : null;
+
+    const trend: "up" | "down" | "flat" =
+      delta === null || delta === 0 ? "flat" : delta > 0 ? "up" : "down";
+
+    return {
+      skill: skillKey,
+      label: meta.label,
+      frenchLabel: meta.frenchLabel,
+      latestScore: latest,
+      previousScore: previous,
+      delta,
+      trend,
+      history,
+    };
+  });
+}
+
+export function evaluatePathwayMilestones(params: {
+  milestones: PathwayMilestoneDoc[];
+  sessions: DailySessionDoc[];
+  mockTests: MockTestDoc[];
+  nowIso?: string;
+}): {
+  milestones: PathwayMilestoneDoc[];
+  changedUpdates: Array<{ id: string; completed: boolean; completedAt: string | null }>;
+  newlyUnlockedTitles: string[];
+} {
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  const totalSessions = params.sessions.length;
+
+  const skillCounts = new Map<Skill, number>();
+  const quizScores: number[] = [];
+  const skillQuizScores = new Map<Skill, number[]>();
+
+  for (const s of params.sessions) {
+    skillCounts.set(s.skill, (skillCounts.get(s.skill) ?? 0) + 1);
+    if (typeof s.quizScore === "number") {
+      quizScores.push(s.quizScore);
+      const list = skillQuizScores.get(s.skill) ?? [];
+      list.push(s.quizScore);
+      skillQuizScores.set(s.skill, list);
+    }
+  }
+
+  const bestQuizOverall =
+    quizScores.length > 0 ? Math.max(...quizScores) : 0;
+
+  const bestDelfSkillScore = (key: DelfSkillKey): number => {
+    if (params.mockTests.length === 0) return 0;
+    return Math.max(...params.mockTests.map((t) => t.scores[key]));
+  };
+
+  const bestMockTotalForLevel = (level?: CefrLevel): number => {
+    const filtered = level
+      ? params.mockTests.filter((t) => LEVEL_ORDER[t.level] >= LEVEL_ORDER[level])
+      : params.mockTests;
+    if (filtered.length === 0) return 0;
+    return Math.max(...filtered.map((t) => t.totalScore));
+  };
+
+  const changedUpdates: Array<{
+    id: string;
+    completed: boolean;
+    completedAt: string | null;
+  }> = [];
+  const newlyUnlockedTitles: string[] = [];
+
+  const updated = params.milestones.map((milestone) => {
+    const c = milestone.criteria;
+    let satisfied = false;
+
+    // Evaluate criteria:
+    // If both delfSkill AND skill sessions are provided with no minCompletedSessions/minQuizScore,
+    // treat as OR for B1 milestones (either exam evidence or practice volume) except B2 strict combos.
+    const hasSkillReq = Boolean(c.skill && c.minSkillSessions);
+    const hasQuizReq = typeof c.minQuizScore === "number";
+    const hasDelfSkillReq = Boolean(c.delfSkill && typeof c.minDelfSkillScore === "number");
+    const hasMockTotalReq = typeof c.minMockTotalScore === "number";
+    const hasTotalSessionsReq = typeof c.minCompletedSessions === "number";
+
+    const skillMet = hasSkillReq
+      ? (skillCounts.get(c.skill!) ?? 0) >= c.minSkillSessions!
+      : true;
+
+    const skillScores = c.skill ? (skillQuizScores.get(c.skill) ?? []) : [];
+    const relevantBestQuiz =
+      skillScores.length > 0 ? Math.max(...skillScores) : bestQuizOverall;
+    const quizMet = hasQuizReq ? relevantBestQuiz >= c.minQuizScore! : true;
+
+    const delfSkillMet = hasDelfSkillReq
+      ? bestDelfSkillScore(c.delfSkill!) >= c.minDelfSkillScore!
+      : true;
+
+    const mockTotalMet = hasMockTotalReq
+      ? bestMockTotalForLevel(c.mockLevel) >= c.minMockTotalScore!
+      : true;
+
+    const totalSessionsMet = hasTotalSessionsReq
+      ? totalSessions >= c.minCompletedSessions!
+      : true;
+
+    if (milestone.level === "B1" && hasSkillReq && hasDelfSkillReq && !hasQuizReq) {
+      satisfied = skillMet || delfSkillMet;
+    } else {
+      satisfied =
+        skillMet && quizMet && delfSkillMet && mockTotalMet && totalSessionsMet;
+    }
+
+    const nextCompleted = milestone.completed || satisfied;
+    if (nextCompleted !== milestone.completed) {
+      const completedAt = nextCompleted ? nowIso : null;
+      changedUpdates.push({
+        id: milestone.id,
+        completed: nextCompleted,
+        completedAt,
+      });
+      if (nextCompleted) {
+        newlyUnlockedTitles.push(`${milestone.level}: ${milestone.title}`);
+      }
+      return {
+        ...milestone,
+        completed: nextCompleted,
+        completedAt,
+      };
+    }
+
+    return milestone;
+  });
+
+  return {
+    milestones: updated,
+    changedUpdates,
+    newlyUnlockedTitles,
+  };
+}
+
+export function selectStudioDailyMission(params: {
+  activeLanguage: LanguageDoc;
+  resources: ResourceDoc[];
+  sessions: DailySessionDoc[];
+  mockTests: MockTestDoc[];
+}): {
+  mission: DailyMission | null;
+  recentSkills: Skill[];
+  weakAreas: Skill[];
+} {
+  const orderedSessions = sortSessionsDesc(params.sessions);
+  const orderedMocks = sortMockTestsDesc(params.mockTests);
+  const latestMock = orderedMocks[0] ?? null;
+  const weakAreas: Skill[] = latestMock?.weakAreas ?? ["Writing", "Listening"];
+  const weakSet = new Set<Skill>(weakAreas);
+
+  const last3 = orderedSessions.slice(0, 3);
+  const lastSession = last3[0] ?? null;
+  const lastSkill = lastSession?.skill ?? null;
+  const lastResourceId = lastSession?.resourceId ?? null;
+
+  const skillRecency = new Map<Skill, number>();
+  const recentSkills: Skill[] = [];
+  last3.forEach((sess, idx) => {
+    if (!skillRecency.has(sess.skill)) {
+      skillRecency.set(sess.skill, idx);
+      recentSkills.push(sess.skill);
+    }
+  });
+
+  const currentLvl = params.activeLanguage.currentLevel ?? "A2";
+  const currentOrd = LEVEL_ORDER[currentLvl];
+  const eligibleResources = params.resources.filter((res) => {
+    if (res.status === "completed") return false;
+    const resOrd = LEVEL_ORDER[res.level];
+    return resOrd >= currentOrd && resOrd <= Math.min(2, currentOrd + 1);
+  });
+
+  if (eligibleResources.length === 0) {
+    return { mission: null, recentSkills, weakAreas };
+  }
+
+  const resourcesBySkill = new Map<Skill, ResourceDoc[]>();
+  for (const res of eligibleResources) {
+    for (const sk of res.skills) {
+      const list = resourcesBySkill.get(sk) ?? [];
+      list.push(res);
+      resourcesBySkill.set(sk, list);
+    }
+  }
+
+  const candidateSkills = SKILLS.filter((sk) => resourcesBySkill.has(sk));
+  const anchorIdx = lastSkill ? SKILLS.indexOf(lastSkill) : -1;
+
+  const rotationDistance = (sk: Skill): number => {
+    const idx = SKILLS.indexOf(sk);
+    if (anchorIdx === -1) return idx;
+    const diff = (idx - anchorIdx + SKILLS.length) % SKILLS.length;
+    return diff === 0 ? SKILLS.length : diff;
+  };
+
+  const rankedSkills = [...candidateSkills].sort((a, b) => {
+    const tier = (sk: Skill): number => {
+      const isBackToBack = sk === lastSkill;
+      const recency = skillRecency.get(sk);
+      const isWeak = weakSet.has(sk);
+      if (isBackToBack) return 5;
+      if (isWeak && recency === undefined) return 1;
+      if (isWeak && recency !== undefined) return 2;
+      if (!isWeak && recency === undefined) return 3;
+      return 4;
+    };
+
+    const diff = tier(a) - tier(b);
+    if (diff !== 0) return diff;
+
+    const recA = skillRecency.get(a) ?? 99;
+    const recB = skillRecency.get(b) ?? 99;
+    if (recA !== recB) return recB - recA;
+
+    return rotationDistance(a) - rotationDistance(b);
+  });
+
+  const targetSkill = rankedSkills[0];
+  const isWeakAreaPriority = weakSet.has(targetSkill);
+
+  const trackRank: Record<ResourceDoc["track"], number> = {
+    "Core Track": 0,
+    "Exam Prep": 1,
+    "Skill Support": 2,
+    "Authentic Media": 3,
+  };
+
+  const matching = resourcesBySkill.get(targetSkill) ?? eligibleResources;
+  const rankedResources = [...matching].sort((a, b) => {
+    const aWasLast = a.id === lastResourceId ? 1 : 0;
+    const bWasLast = b.id === lastResourceId ? 1 : 0;
+    if (aWasLast !== bWasLast) return aWasLast - bWasLast;
+
+    // Prefer in-progress items for continuity
+    const aInProg = a.status === "in_progress" ? 0 : 1;
+    const bInProg = b.status === "in_progress" ? 0 : 1;
+    if (aInProg !== bInProg) return aInProg - bInProg;
+
+    if (isWeakAreaPriority) {
+      // Favor Exam Prep / Authentic Media / Skill Support for targeted DELF weak areas
+      const aExam = a.track === "Exam Prep" || a.track === "Authentic Media" ? 0 : 1;
+      const bExam = b.track === "Exam Prep" || b.track === "Authentic Media" ? 0 : 1;
+      if (aExam !== bExam) return aExam - bExam;
+    }
+
+    return trackRank[a.track] - trackRank[b.track];
+  });
+
+  const chosen = rankedResources[0];
+
+  let reason: string;
+  if (isWeakAreaPriority && latestMock) {
+    reason = lastSkill && lastSkill !== targetSkill
+      ? `Targeted ${targetSkill} from weak areas in ${latestMock.testName}, rotating smoothly off ${lastSkill}.`
+      : `Targeted ${targetSkill} from weak areas in ${latestMock.testName}.`;
+  } else if (recentSkills.length > 0) {
+    reason = `Auto-rotated to ${targetSkill} (${chosen.track}) to keep all six DELF competencies balanced.`;
+  } else {
+    reason = `Selected ${chosen.track} focus on ${targetSkill} to accelerate your ${currentLvl} → ${params.activeLanguage.targetLevel ?? "B2"} track.`;
+  }
+
+  return {
+    mission: {
+      resourceId: chosen.id,
+      resourceTitle: chosen.title,
+      subtitle: chosen.subtitle,
+      track: chosen.track,
+      level: chosen.level,
+      currentUnit: chosen.currentUnit,
+      targetSkill,
+      suggestedDurationMin: chosen.suggestedDurationMin,
+      notebookLmUrl: chosen.notebookLmUrl,
+      resourceUrl: chosen.resourceUrl,
+      reason,
+      isWeakAreaPriority,
+    },
+    recentSkills,
+    weakAreas,
+  };
+}
+
+export function buildStudioSnapshot(params: {
+  storageMode: "firestore" | "preview";
+  languages: LanguageDoc[];
+  resources: ResourceDoc[];
+  dailySessions: DailySessionDoc[];
+  mockTests: MockTestDoc[];
+  milestones: PathwayMilestoneDoc[];
+  todayIso?: string;
+}): {
+  snapshot: StudioSnapshot;
+  milestoneUpdates: Array<{ id: string; completed: boolean; completedAt: string | null }>;
+} {
+  const todayIso = params.todayIso ?? getTodayIso();
+  const activeLanguage =
+    params.languages.find((l) => l.status === "active") ?? params.languages[0];
+
+  const orderedSessions = sortSessionsDesc(params.dailySessions);
+  const orderedMocks = sortMockTestsDesc(params.mockTests);
+
+  const { milestones, changedUpdates, newlyUnlockedTitles } =
+    evaluatePathwayMilestones({
+      milestones: params.milestones,
+      sessions: orderedSessions,
+      mockTests: orderedMocks,
+    });
+
+  const { mission, recentSkills, weakAreas } = selectStudioDailyMission({
+    activeLanguage,
+    resources: params.resources,
+    sessions: orderedSessions,
+    mockTests: orderedMocks,
+  });
+
+  const quizValues = orderedSessions
+    .map((s) => s.quizScore)
+    .filter((v): v is number => typeof v === "number");
+  const averageQuizScore =
+    quizValues.length > 0
+      ? Math.round(quizValues.reduce((sum, v) => sum + v, 0) / quizValues.length)
+      : null;
+
+  const snapshot: StudioSnapshot = {
+    storageMode: params.storageMode,
+    date: todayIso,
+    languages: params.languages,
+    activeLanguage,
+    mission,
+    resources: params.resources,
+    recentSessions: orderedSessions.slice(0, 8),
+    streak: calculateStreak(orderedSessions, todayIso),
+    completedCount: orderedSessions.length,
+    completedTodayCount: orderedSessions.filter((s) => s.date === todayIso).length,
+    averageQuizScore,
+    recentSkills,
+    weakAreas,
+    mockTests: orderedMocks,
+    skillTrends: computeSkillTrends(orderedMocks),
+    milestones,
+    newlyUnlockedMilestones:
+      newlyUnlockedTitles.length > 0 ? newlyUnlockedTitles : undefined,
+  };
+
+  return { snapshot, milestoneUpdates: changedUpdates };
+}
